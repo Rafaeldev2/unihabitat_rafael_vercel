@@ -12,7 +12,10 @@
 - O mapa do listado só monta Leaflet ao premir «Mapa» e quando o contentor entra no viewport. Os marcadores vêm de `fetchPortalMapPoints` (`id`, `lat`, `lng`, preço) e agrupam-se por zoom.
 - `xlsx` entra num chunk à parte, ao importar ou exportar.
 - A ficha `/portal/inmueble/[slug]` declara `revalidate = 300` e cacheia a consulta com a tag `public-assets` (300 s). O HTML continua dinâmico porque os slugs não existem no build; a primeira visita não devolve 404. Gravar um activo no admin chama `revalidatePublicPortal`.
-- `vercel.json` usa `regions: ["fra1"]`. Confirmar com a região Supabase de **produção** antes de promover. Não usar dados de staging no código.
+- **Região das funções (Vercel).** Staging e produção **não partilham** a mesma região.
+  - Staging (este worktree / deploy de `project-xe3m8`): `vercel.json` usa `regions: ["pdx1"]` porque o Supabase de staging (`nzlmdvjarglkrvmpgerp`) está em **us-west-2** (Oregon). `pdx1` (Portland) é a região Vercel mais próxima.
+  - Produção **não** deve herdar `pdx1`. Antes de promover, confirmar a região do Supabase de produção e pôr em `vercel.json` (só no deploy de produção) a região Vercel mais próxima. Não assumir Frankfurt (`fra1`) nem a região de staging.
+  - Não usar dados nem a região de staging no código que for para produção.
 
 ## Migração
 
