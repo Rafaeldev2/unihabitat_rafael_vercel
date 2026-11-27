@@ -7,6 +7,12 @@ import { signIn, signUp } from "./actions";
 import { LogIn, UserPlus, AlertCircle, ChevronDown, Phone } from "lucide-react";
 import COUNTRY_CODES from "@/lib/country-codes";
 import { formatPhoneNumber } from "@/lib/phone-utils";
+import { LegalDocument } from "@/components/LegalDocument";
+import {
+  CONDICIONES_REGISTRO_BLOCKS,
+  CONDICIONES_REGISTRO_BUTTON,
+  CONDICIONES_REGISTRO_CHECKBOX,
+} from "@/lib/legal-textos";
 
 function PhoneInput({ name }: { name: string }) {
   const [selected, setSelected] = useState(COUNTRY_CODES[0]);
@@ -122,6 +128,7 @@ function LoginForm() {
   const [mode, setMode] = useState<"login" | "register">("login");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  const [aceptaCondiciones, setAceptaCondiciones] = useState(false);
 
   async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -139,6 +146,12 @@ function LoginForm() {
         setLoading(false);
         return;
       }
+      if (!aceptaCondiciones) {
+        setError("Debes aceptar las Condiciones de registro y uso de la plataforma para crear la cuenta.");
+        setLoading(false);
+        return;
+      }
+      fd.set("aceptaCondiciones", "si");
     }
 
     try {
@@ -154,7 +167,7 @@ function LoginForm() {
 
   return (
     <div className="flex min-h-screen items-center justify-center bg-gradient-to-br from-navy via-navy2 to-navy3 px-4">
-      <div className="w-full max-w-md">
+      <div className={mode === "register" ? "w-full max-w-2xl" : "w-full max-w-md"}>
         <div className="mb-8 text-center">
           <div className="mx-auto mb-4 flex justify-center">
             {/* BrandMark: * negro sobre fondo oscuro */}
@@ -172,14 +185,14 @@ function LoginForm() {
           <div className="mb-6 flex rounded-lg bg-white/[0.06] p-1">
             <button
               type="button"
-              onClick={() => { setMode("login"); setError(""); }}
+              onClick={() => { setMode("login"); setError(""); setAceptaCondiciones(false); }}
               className={`flex flex-1 items-center justify-center gap-2 rounded-md py-2 text-sm font-medium transition-all ${mode === "login" ? "bg-white/10 text-white shadow" : "text-white/40 hover:text-white/60"}`}
             >
               <LogIn size={14} /> Iniciar sesión
             </button>
             <button
               type="button"
-              onClick={() => { setMode("register"); setError(""); }}
+              onClick={() => { setMode("register"); setError(""); setAceptaCondiciones(false); }}
               className={`flex flex-1 items-center justify-center gap-2 rounded-md py-2 text-sm font-medium transition-all ${mode === "register" ? "bg-white/10 text-white shadow" : "text-white/40 hover:text-white/60"}`}
             >
               <UserPlus size={14} /> Registrarse
@@ -264,6 +277,25 @@ function LoginForm() {
             </div>
           )}
 
+          {mode === "register" && (
+            <div className="mb-6">
+              <div className="max-h-64 overflow-y-auto rounded-lg border border-white/10 bg-black/25 p-3">
+                <LegalDocument blocks={CONDICIONES_REGISTRO_BLOCKS} tone="dark" />
+              </div>
+              <label className="mt-3 flex items-start gap-2 text-xs leading-relaxed text-white/80">
+                <input
+                  type="checkbox"
+                  name="aceptaCondiciones"
+                  value="si"
+                  checked={aceptaCondiciones}
+                  onChange={(event) => setAceptaCondiciones(event.target.checked)}
+                  className="mt-0.5 shrink-0"
+                />
+                <span>{CONDICIONES_REGISTRO_CHECKBOX}</span>
+              </label>
+            </div>
+          )}
+
           {error && (
             <div className="mb-4 flex items-center gap-2 rounded-lg bg-red-500/10 px-3 py-2 text-xs text-red-300">
               <AlertCircle size={14} /> {error}
@@ -275,7 +307,7 @@ function LoginForm() {
             disabled={loading}
             className="w-full rounded-lg bg-gradient-to-r from-gold to-gold3 py-2.5 text-sm font-semibold text-navy shadow-md transition-all hover:shadow-lg disabled:opacity-50"
           >
-            {loading ? "Procesando..." : mode === "login" ? "Entrar" : "Crear cuenta"}
+            {loading ? "Procesando..." : mode === "login" ? "Entrar" : CONDICIONES_REGISTRO_BUTTON}
           </button>
         </form>
 

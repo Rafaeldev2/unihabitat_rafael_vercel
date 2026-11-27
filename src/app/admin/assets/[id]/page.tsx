@@ -1062,6 +1062,7 @@ function TabDocumentacion({ assetId, currentUser, isAdmin: adminView }: { assetI
         assetLabel={gate.assetLabel}
         text={gate.text}
         version={gate.version}
+        identificador={gate.identificador}
         onAccepted={() => void loadData()}
       />
     );

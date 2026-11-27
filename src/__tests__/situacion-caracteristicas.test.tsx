@@ -475,19 +475,20 @@ describe("pestaña Documentación del agente", () => {
     const user = userEvent.setup();
     mocks.getAssetDocumentosGate.mockResolvedValue({
       state: "nda",
-      version: "2026-11-19-provisional",
+      version: "2026-11-27",
       assetLabel: "Valdemoro (ref. ACT-1)",
-      text: "ACUERDO DE CONFIDENCIALIDAD\nActivo: Valdemoro (ref. ACT-1)\nTexto provisional.",
+      identificador: "ACT-1",
+      text: "Compromiso de confidencialidad, no elusión y honorarios\nIdentificador o denominación: ACT-1.",
     });
     renderFicha();
 
     await user.click(await screen.findByRole("button", { name: "Documentación" }));
 
-    expect(await screen.findByRole("checkbox", { name: "He leído y acepto" })).toBeVisible();
+    expect(await screen.findByRole("checkbox", { name: /He identificado la oportunidad ACT-1/ })).toBeVisible();
     expect(screen.getByRole("textbox", { name: /Nombre completo/ })).toBeVisible();
-    expect(screen.getByRole("button", { name: "Firmar / Aceptar NDA" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Aceptar el compromiso y acceder a la información" })).toBeDisabled();
     expect(screen.getAllByText(/Valdemoro \(ref\. ACT-1\)/).length).toBeGreaterThan(0);
-    expect(screen.getByText(/No es el clausulado legal definitivo/)).toBeVisible();
+    expect(screen.getByRole("heading", { name: "Compromiso de confidencialidad, no elusión y honorarios" })).toBeVisible();
     expect(screen.queryByText("nota-simple.pdf")).not.toBeInTheDocument();
     expect(mocks.fetchDocumentos).not.toHaveBeenCalled();
   });
@@ -497,9 +498,10 @@ describe("pestaña Documentación del agente", () => {
     mocks.getAssetDocumentosGate
       .mockResolvedValueOnce({
         state: "nda",
-        version: "2026-11-19-provisional",
+        version: "2026-11-27",
         assetLabel: "Valdemoro (ref. ACT-1)",
-        text: "Texto provisional del activo Valdemoro (ref. ACT-1).",
+        identificador: "ACT-1",
+        text: "Compromiso de confidencialidad para ACT-1.",
       })
       .mockResolvedValueOnce({ state: "open" });
     mocks.fetchDocumentos.mockResolvedValue([
@@ -518,9 +520,9 @@ describe("pestaña Documentación del agente", () => {
     renderFicha();
 
     await user.click(await screen.findByRole("button", { name: "Documentación" }));
-    await user.click(await screen.findByRole("checkbox", { name: "He leído y acepto" }));
+    await user.click(await screen.findByRole("checkbox", { name: /He identificado la oportunidad ACT-1/ }));
     await user.type(screen.getByRole("textbox", { name: /Nombre completo/ }), "Agente Uno");
-    await user.click(screen.getByRole("button", { name: "Firmar / Aceptar NDA" }));
+    await user.click(screen.getByRole("button", { name: "Aceptar el compromiso y acceder a la información" }));
 
     expect(await screen.findByText("nota-simple.pdf")).toBeVisible();
     expect(mocks.acceptAssetNda).toHaveBeenCalledWith({
@@ -557,7 +559,7 @@ describe("firmas del NDA en la ficha", () => {
     await user.click(await screen.findByRole("button", { name: "Documentación" }));
 
     expect(await screen.findByText("Lucía Agent")).toBeVisible();
-    expect(screen.getByText("NDA aceptados")).toBeVisible();
+    expect(screen.getByText("Compromisos aceptados")).toBeVisible();
     expect(screen.queryByText("Gestor")).not.toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Administrador" }));

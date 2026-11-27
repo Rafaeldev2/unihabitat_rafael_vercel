@@ -271,6 +271,10 @@ export async function signUp(formData: FormData): Promise<{ error?: string }> {
   if (password.length < 6) return { error: "La contraseña debe tener al menos 6 caracteres." };
   if (!nombre) return { error: "Introduce tu nombre." };
   if (!apellidos) return { error: "Introduce tus apellidos." };
+  const aceptaRaw = String(formData.get("aceptaCondiciones") ?? "").trim().toLowerCase();
+  if (aceptaRaw !== "si" && aceptaRaw !== "on" && aceptaRaw !== "true") {
+    return { error: "Debes aceptar las Condiciones de registro y uso de la plataforma para crear la cuenta." };
+  }
   const nombreVisible = nombreCompleto(nombre, apellidos);
   if (isDevAuthEnabled() && DEV_USERS[email]) {
     return { error: "Este email está reservado para una cuenta demo." };

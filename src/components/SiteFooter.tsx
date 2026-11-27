@@ -60,6 +60,11 @@ export function SiteFooter() {
             <h4 className="mb-4 text-[10px] font-semibold uppercase tracking-widest text-gold">Legal</h4>
             <ul className="space-y-2.5">
               <li>
+                <Link href="/legal/condiciones-registro" className="text-xs text-white/50 transition-colors hover:text-white">
+                  Condiciones de registro
+                </Link>
+              </li>
+              <li>
                 <Link href="/legal/privacidad" className="text-xs text-white/50 transition-colors hover:text-white">
                   Aviso Legal / Privacidad
                 </Link>

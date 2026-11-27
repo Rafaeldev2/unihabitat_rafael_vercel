@@ -14,9 +14,11 @@ import {
   ASSET_NDA_VERSION,
   NDA_NOT_ACCEPTED,
   assertNdaSignature,
+  assetNdaIdentificador,
   assetNdaLabel,
   buildAssetNdaText,
   type AssetDocumentosGate,
+  type AssetNdaLabelInput,
   type AssetNdaSignerRow,
 } from "@/lib/nda";
 import type { UserSession } from "@/lib/permissions";
@@ -332,7 +334,7 @@ export async function getDocumentUrl(storagePath: string): Promise<string> {
   return signed.signedUrl;
 }
 
-async function loadAssetNdaLabel(sb: ServiceClient, assetId: string): Promise<string> {
+async function loadAssetNdaAsset(sb: ServiceClient, assetId: string): Promise<AssetNdaLabelInput> {
   const { data, error } = await sb
     .from("assets")
     .select("id, referencia, pob, addr")
@@ -340,7 +342,11 @@ async function loadAssetNdaLabel(sb: ServiceClient, assetId: string): Promise<st
     .maybeSingle();
   if (error) throw new Error(error.message);
   if (!data) throw new Error("Activo no encontrado");
-  return assetNdaLabel(data as { id: string; referencia?: string | null; pob?: string | null; addr?: string | null });
+  return data as AssetNdaLabelInput;
+}
+
+async function loadAssetNdaLabel(sb: ServiceClient, assetId: string): Promise<string> {
+  return assetNdaLabel(await loadAssetNdaAsset(sb, assetId));
 }
 
 /** La pestaña de documentación: abierta, o el texto del NDA de este activo. */
@@ -366,12 +372,14 @@ export async function getAssetDocumentosGate(assetId: string): Promise<AssetDocu
     }
   }
 
-  const assetLabel = await loadAssetNdaLabel(sb, id);
+  const asset = await loadAssetNdaAsset(sb, id);
+  const assetLabel = assetNdaLabel(asset);
   return {
     state: "nda",
     version: ASSET_NDA_VERSION,
-    text: buildAssetNdaText(assetLabel),
+    text: buildAssetNdaText(asset),
     assetLabel,
+    identificador: assetNdaIdentificador(asset),
   };
 }
 

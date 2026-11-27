@@ -284,6 +284,7 @@ function MisDocumentosPanel({ assetId }: { assetId: string }) {
         assetLabel={gate.assetLabel}
         text={gate.text}
         version={gate.version}
+        identificador={gate.identificador}
         onAccepted={load}
       />
     );

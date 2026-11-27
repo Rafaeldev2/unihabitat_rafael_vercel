@@ -152,8 +152,8 @@ describe("LoginPage registration form", () => {
     await user.type(screen.getByPlaceholderText("Mínimo 6 caracteres"), "secret123");
     await user.type(screen.getByPlaceholderText("Repite la contraseña"), "secret123");
 
-    // Submit
-    await user.click(screen.getByText("Crear cuenta"));
+    await user.click(screen.getByRole("checkbox", { name: /He leído y acepto las Condiciones de registro/ }));
+    await user.click(screen.getByRole("button", { name: "Aceptar las condiciones y crear cuenta" }));
 
     expect(mockSignUp).toHaveBeenCalledTimes(1);
 
@@ -163,6 +163,7 @@ describe("LoginPage registration form", () => {
     expect(fd.get("nombre")).toBe("Juan");
     expect(fd.get("apellidos")).toBe("Pérez");
     expect(fd.get("email")).toBe("juan@test.com");
+    expect(fd.get("aceptaCondiciones")).toBe("si");
   });
 
   it("sends empty tel when phone is not filled", async () => {
@@ -176,10 +177,12 @@ describe("LoginPage registration form", () => {
     await user.type(screen.getByPlaceholderText("Mínimo 6 caracteres"), "secret123");
     await user.type(screen.getByPlaceholderText("Repite la contraseña"), "secret123");
 
-    await user.click(screen.getByText("Crear cuenta"));
+    await user.click(screen.getByRole("checkbox", { name: /He leído y acepto las Condiciones de registro/ }));
+    await user.click(screen.getByRole("button", { name: "Aceptar las condiciones y crear cuenta" }));
 
     const fd = mockSignUp.mock.calls[0][0] as FormData;
     expect(fd.get("tel")).toBe("");
+    expect(fd.get("aceptaCondiciones")).toBe("si");
   });
 
   it("shows no results message when search has no matches", async () => {
@@ -223,5 +226,26 @@ describe("LoginPage registration form", () => {
     await user.click(screen.getByText("Registrarse"));
 
     expect(screen.queryByText("¿Olvidaste tu contraseña?")).not.toBeInTheDocument();
+  });
+
+  it("muestra las condiciones, la casilla desmarcada y no envía el registro sin aceptarla", async () => {
+    const user = userEvent.setup();
+    render(<LoginPage />);
+    await user.click(screen.getByText("Registrarse"));
+
+    expect(screen.getByText("Condiciones de registro y uso de la plataforma")).toBeInTheDocument();
+    const checkbox = screen.getByRole("checkbox", { name: /He leído y acepto las Condiciones de registro/ });
+    expect(checkbox).not.toBeChecked();
+    expect(screen.getByRole("button", { name: "Aceptar las condiciones y crear cuenta" })).toBeVisible();
+
+    await user.type(screen.getByPlaceholderText("Nombre"), "Ana");
+    await user.type(screen.getByPlaceholderText("Apellidos"), "García");
+    await user.type(screen.getByPlaceholderText("tu@email.com"), "ana@test.com");
+    await user.type(screen.getByPlaceholderText("Mínimo 6 caracteres"), "secret123");
+    await user.type(screen.getByPlaceholderText("Repite la contraseña"), "secret123");
+    await user.click(screen.getByRole("button", { name: "Aceptar las condiciones y crear cuenta" }));
+
+    expect(mockSignUp).not.toHaveBeenCalled();
+    expect(screen.getByText(/Debes aceptar las Condiciones de registro/)).toBeInTheDocument();
   });
 });

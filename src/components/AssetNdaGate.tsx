@@ -3,7 +3,13 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { acceptAssetNda, fetchAssetNdaSigners } from "@/app/actions/documentos";
 import { displayNdaSignerName, formatCommentTimestamp } from "@/lib/comment-author";
-import { ASSET_NDA_PROVISIONAL_NOTICE, type AssetNdaSignerRow } from "@/lib/nda";
+import { LegalDocument } from "@/components/LegalDocument";
+import {
+  COMPROMISO_BUTTON,
+  compromisoBlocks,
+  compromisoCheckboxLabel,
+} from "@/lib/legal-textos";
+import type { AssetNdaSignerRow } from "@/lib/nda";
 import { CheckCircle2, Loader2, Shield } from "lucide-react";
 
 export function AssetNdaAcceptForm({
@@ -11,12 +17,14 @@ export function AssetNdaAcceptForm({
   assetLabel,
   text,
   version,
+  identificador,
   onAccepted,
 }: {
   assetId: string;
   assetLabel: string;
   text: string;
   version: string;
+  identificador?: string;
   onAccepted: () => void;
 }) {
   const [accepted, setAccepted] = useState(false);
@@ -24,6 +32,12 @@ export function AssetNdaAcceptForm({
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const canSubmit = accepted && nombre.trim().length > 0 && !pending;
+  const oportunidad = (identificador ?? "").trim() || assetLabel;
+  const checkboxLabel = compromisoCheckboxLabel(oportunidad);
+  const blocks = compromisoBlocks({
+    identificador: oportunidad,
+    activo: assetLabel,
+  });
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -43,26 +57,24 @@ export function AssetNdaAcceptForm({
   return (
     <form onSubmit={(event) => void handleSubmit(event)} className="mx-auto max-w-2xl rounded-lg border border-border bg-white p-5 shadow-sm">
       <div className="mb-3 flex items-center gap-2 text-[10px] font-semibold uppercase tracking-[1.5px] text-gold">
-        <Shield size={14} /> Firmar / Aceptar NDA
+        <Shield size={14} /> Acceso a información reservada
       </div>
-      <h2 className="text-base font-semibold text-navy">Documentación de {assetLabel}</h2>
-      <p className="mt-1 text-xs text-muted">
-        Para ver y descargar los documentos de este activo hay que aceptar su NDA. No da acceso a ningún otro activo.
+      <p className="text-xs text-muted">
+        Para ver y descargar los documentos de esta oportunidad hay que aceptar este Compromiso. No da acceso a ninguna otra oportunidad.
       </p>
-      <p className="mt-3 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-950">
-        {ASSET_NDA_PROVISIONAL_NOTICE} Versión {version}.
-      </p>
-      <div className="mt-3 max-h-72 overflow-y-auto whitespace-pre-wrap rounded-md border border-border bg-cream2 p-3 text-sm leading-relaxed text-text">
-        {text}
+      <div className="mt-3 max-h-72 overflow-y-auto rounded-md border border-border bg-cream2 p-3">
+        <LegalDocument blocks={blocks} className="!text-[13px] [&_h1]:!text-lg" />
+        {/* El texto plano se conserva en el gate para prueba y auditoría visual. */}
+        <span className="sr-only">{text} Versión {version}.</span>
       </div>
       <label className="mt-4 flex items-start gap-2 text-sm text-navy">
         <input
           type="checkbox"
           checked={accepted}
           onChange={(event) => setAccepted(event.target.checked)}
-          className="mt-0.5"
+          className="mt-0.5 shrink-0"
         />
-        He leído y acepto
+        <span>{checkboxLabel}</span>
       </label>
       <label className="mt-3 block text-[10px] font-semibold uppercase tracking-wider text-muted">
         Nombre completo
@@ -86,7 +98,7 @@ export function AssetNdaAcceptForm({
           className="flex items-center gap-1.5 rounded-md bg-navy px-3 py-2 text-xs font-medium text-white hover:bg-navy3 disabled:opacity-50"
         >
           {pending ? <Loader2 size={12} className="animate-spin" /> : <CheckCircle2 size={12} />}
-          Firmar / Aceptar NDA
+          {COMPROMISO_BUTTON}
         </button>
       </div>
     </form>
@@ -118,17 +130,17 @@ export function AssetNdaSigners({ assetId }: { assetId: string }) {
   return (
     <div className="rounded-lg border border-border bg-white p-5 shadow-sm">
       <div className="mb-3 flex items-center gap-2 text-[10px] font-semibold uppercase tracking-[1.5px] text-gold after:h-px after:flex-1 after:bg-border">
-        NDA aceptados
+        Compromisos aceptados
       </div>
       <p className="mb-3 text-[11px] text-muted">
-        Quién ha aceptado el NDA de este activo y cuándo. El nombre es el que escribió al firmar.
+        Quién ha aceptado el Compromiso de este activo y cuándo. El nombre es el que escribió al firmar.
       </p>
       {loading ? (
         <div className="flex items-center gap-2 py-2 text-xs text-muted">
           <Loader2 size={14} className="animate-spin" /> Cargando firmas…
         </div>
       ) : rows.length === 0 ? (
-        <p className="text-sm text-muted">Nadie ha firmado el NDA de este activo.</p>
+        <p className="text-sm text-muted">Nadie ha aceptado el Compromiso de este activo.</p>
       ) : (
         <ul className="flex flex-col gap-2">
           {rows.map((row) => {
