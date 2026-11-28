@@ -111,13 +111,35 @@ describe("acceso a documentos", () => {
     expect(readDocumentoDecision(compradorSinNda, delComprador)).toBe("nda");
   });
 
-  it("un comprador sin invitación no firma el NDA ni abre documentos", () => {
+  it("un comprador sin invitación ni acceso al portal no firma el NDA ni abre documentos", () => {
     expect(listAssetDocumentosDecision(compradorSinInvitar, "TEST-DOC-001")).toBe("denied");
     expect(readDocumentoDecision(compradorSinInvitar, delComprador)).toBe("denied");
     expect(canReadDocumento(compradorSinInvitar, delComprador)).toBe(false);
     expect(canReadDocumento(compradorSinInvitar, personal)).toBe(true);
     expect(listAssetDocumentosDecision(agenteSinNda, "TEST-DOC-001")).toBe("nda");
     expect(listAssetDocumentosDecision(sinAsignar, "TEST-DOC-001")).toBe("denied");
+  });
+
+  it("un comprador con acceso activo puede firmar el Compromiso aunque no esté invitado", () => {
+    const activoSinInvitar: DocumentoAccessFacts = {
+      ...compradorSinInvitar,
+      accesoPortal: "activo",
+    };
+    expect(listAssetDocumentosDecision(activoSinInvitar, "TEST-DOC-001")).toBe("nda");
+    expect(readDocumentoDecision(activoSinInvitar, delComprador)).toBe("nda");
+    const activoConNda: DocumentoAccessFacts = {
+      ...comprador,
+      invitedAssetIds: [],
+      accesoPortal: "activo",
+    };
+    expect(listAssetDocumentosDecision(activoConNda, "TEST-DOC-001")).toBe("ok");
+    expect(readDocumentoDecision(activoConNda, delComprador)).toBe("ok");
+    expect(readDocumentoDecision(activoConNda, deOtroComprador)).toBe("denied");
+    const sinAcceso: DocumentoAccessFacts = {
+      ...compradorSinInvitar,
+      accesoPortal: "sin_acceso",
+    };
+    expect(listAssetDocumentosDecision(sinAcceso, "TEST-DOC-001")).toBe("denied");
   });
 
   it("el NDA del activo A abre A y no B", () => {

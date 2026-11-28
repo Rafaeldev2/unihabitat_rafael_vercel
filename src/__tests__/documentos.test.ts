@@ -407,12 +407,18 @@ describe("NDA del activo para un comprador", () => {
     getServerSession.mockReset();
   });
 
-  function mockComprador(invited: string[]) {
+  function mockComprador(invited: string[], acceso: "activo" | "sin_acceso" | null = "sin_acceso") {
     vi.doMock("@/lib/supabase/server", () => ({
       createServiceClient: vi.fn(async () => ({
         from: (table: string) => {
           if (table === "comprador_assets") return idListQuery(invited);
           if (table === "asset_nda_aceptaciones") return idListQuery([]);
+          if (table === "compradores") {
+            return query({
+              data: { id: "comp-1", acceso },
+              error: null,
+            });
+          }
           if (table === "assets") {
             return query({
               data: { id: "test-pub-002", referencia: "PUB-002", pob: "Madrid", addr: "Calle 2" },
@@ -426,11 +432,22 @@ describe("NDA del activo para un comprador", () => {
     }));
   }
 
-  it("sin invitación devuelve acceso denegado y no el formulario", async () => {
+  it("sin invitación ni acceso al portal devuelve acceso denegado y no el formulario", async () => {
     getServerSession.mockResolvedValue(compradorSession);
     mockComprador([]);
     const { getAssetDocumentosGate } = await import("@/app/actions/documentos");
     await expect(getAssetDocumentosGate("test-pub-002")).resolves.toEqual({ state: "denied" });
+  });
+
+  it("con acceso activo y sin invitación muestra el Compromiso, no un denegado", async () => {
+    getServerSession.mockResolvedValue(compradorSession);
+    mockComprador([], "activo");
+    const { getAssetDocumentosGate } = await import("@/app/actions/documentos");
+    const gate = await getAssetDocumentosGate("test-pub-002");
+    expect(gate.state).toBe("nda");
+    if (gate.state === "nda") {
+      expect(gate.text).toContain("PUB-002");
+    }
   });
 
   it("invitado sin NDA sigue recibiendo el formulario de ese activo", async () => {

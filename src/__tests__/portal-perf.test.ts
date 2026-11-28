@@ -157,6 +157,11 @@ describe("catálogo por pantalla", () => {
       vendedores: false,
     });
     expect(catalogNeedsForPath("/admin/tareas").assets).toBe(false);
+    expect(catalogNeedsForPath("/admin/ofertas")).toEqual({
+      assets: false,
+      compradores: false,
+      vendedores: true,
+    });
   });
 });
 

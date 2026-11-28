@@ -4,9 +4,10 @@
  * Admin: todos los de la ficha, sin NDA.
  * Agente: solo los del activo asignado en `vendedor_assets`, y solo si
  * aceptó el NDA de ese activo. El NDA de A no abre B.
- * Comprador: solo activos invitados en `comprador_assets`. Sin invitación
- * no hay NDA ni documentos. Con invitación, las filas de su `comprador_id`
- * exigen además el NDA de ese activo.
+ * Comprador: puede firmar el Compromiso/NDA de un activo si está invitado
+ * en `comprador_assets` o si su acceso al portal es `activo`. Sin ninguna
+ * de las dos, no hay formulario ni documentos. Con acceso, las filas de
+ * su `comprador_id` exigen además el NDA de ese activo.
  * No abre documentos de otro activo ni de otro comprador.
  */
 export type DocumentoAccessDecision = "ok" | "nda" | "denied";
@@ -24,6 +25,8 @@ export type DocumentoAccessFacts =
       compradorId: string | null;
       acceptedNdaAssetIds: readonly string[];
       invitedAssetIds: readonly string[];
+      /** Acceso al portal del comprador. `activo` puede firmar el NDA sin invitación previa. */
+      accesoPortal?: "activo" | "sin_acceso" | null;
     };
 
 export interface DocumentoRecord {
@@ -43,6 +46,10 @@ function isInvited(actor: Extract<DocumentoAccessFacts, { role: "cliente" }>, as
   return !!assetId && !!actor.compradorId && actor.invitedAssetIds.includes(assetId);
 }
 
+function puedePedirNda(actor: Extract<DocumentoAccessFacts, { role: "cliente" }>, assetId: string | null): boolean {
+  return isInvited(actor, assetId) || (!!actor.compradorId && actor.accesoPortal === "activo");
+}
+
 /** Abrir la lista de documentación de un activo: asignación (si aplica) y NDA. */
 export function listAssetDocumentosDecision(actor: DocumentoAccessFacts, assetId: string): DocumentoAccessDecision {
   switch (actor.role) {
@@ -53,7 +60,7 @@ export function listAssetDocumentosDecision(actor: DocumentoAccessFacts, assetId
       if (!hasAssetNda(actor.acceptedNdaAssetIds, assetId)) return "nda";
       return "ok";
     case "cliente":
-      if (!isInvited(actor, assetId)) return "denied";
+      if (!puedePedirNda(actor, assetId)) return "denied";
       if (!hasAssetNda(actor.acceptedNdaAssetIds, assetId)) return "nda";
       return "ok";
     default: {
@@ -74,7 +81,7 @@ export function readDocumentoDecision(actor: DocumentoAccessFacts, doc: Document
     case "cliente":
       if (!actor.compradorId || doc.comprador_id !== actor.compradorId) return "denied";
       if (!doc.asset_id) return "ok";
-      if (!isInvited(actor, doc.asset_id)) return "denied";
+      if (!puedePedirNda(actor, doc.asset_id)) return "denied";
       if (!hasAssetNda(actor.acceptedNdaAssetIds, doc.asset_id)) return "nda";
       return "ok";
     default: {

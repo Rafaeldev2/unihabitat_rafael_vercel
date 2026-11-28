@@ -53,7 +53,7 @@ export default function OfertasPage() {
 }
 
 function OfertasPageInner() {
-  const { assets, vendedores, session } = useApp();
+  const { vendedores, session } = useApp();
   const searchParams = useSearchParams();
   const router = useRouter();
   const assetFilter = searchParams.get("asset") ?? "";
@@ -64,6 +64,7 @@ function OfertasPageInner() {
   const [updatingId, setUpdatingId] = useState<string | null>(null);
   const [compradores, setCompradores] = useState<Map<string, Comprador>>(new Map());
   const [assetsMap, setAssetsMap] = useState<Map<string, Asset>>(new Map());
+  const [loadError, setLoadError] = useState("");
 
   const isAgente = session?.role === "vendedor";
   const pageTitle = isAgente ? "Mis ofertas" : "Ofertas de Compradores";
@@ -80,6 +81,7 @@ function OfertasPageInner() {
 
   async function loadData() {
     setLoading(true);
+    setLoadError("");
     try {
       const [ofertasData, compradoresData] = await Promise.all([
         fetchOfertas(fEstado, fSeguimiento),
@@ -93,14 +95,15 @@ function OfertasPageInner() {
       const assetIds = [...new Set([
         ...ofertasData.map(o => o.asset_id),
         ...(assetFilter ? [assetFilter] : []),
-      ])];
-      const assetPromises = assetIds.map(id => fetchAssetByIdForAdmin(id));
-      const assetResults = await Promise.all(assetPromises);
+      ])].filter((id): id is string => !!id);
+      const assetResults = await Promise.all(assetIds.map((id) => fetchAssetByIdForAdmin(id)));
       const assetMap = new Map<string, Asset>();
       assetResults.forEach(a => { if (a) assetMap.set(a.id, a); });
       setAssetsMap(assetMap);
     } catch (err) {
       console.error("Error loading ofertas:", err);
+      setOfertas([]);
+      setLoadError(err instanceof Error ? err.message : "No se pudieron cargar las ofertas");
     } finally {
       setLoading(false);
     }
@@ -112,7 +115,7 @@ function OfertasPageInner() {
   );
   const grupos = useMemo(() => agruparOfertasPorFirma(filteredOfertas), [filteredOfertas]);
 
-  const filterAsset = assetFilter ? assetsMap.get(assetFilter) ?? assets.find(a => a.id === assetFilter) : undefined;
+  const filterAsset = assetFilter ? assetsMap.get(assetFilter) : undefined;
 
   const clearAssetFilter = () => {
     router.replace("/admin/ofertas");
@@ -158,8 +161,24 @@ function OfertasPageInner() {
 
   if (loading) {
     return (
-      <div className="flex min-h-[60vh] items-center justify-center">
+      <div className="flex min-h-[60vh] items-center justify-center" role="status" aria-label="Cargando ofertas">
         <Loader2 size={32} className="animate-spin text-gold" />
+      </div>
+    );
+  }
+
+  if (loadError) {
+    return (
+      <div className="flex min-h-[60vh] flex-col items-center justify-center gap-3 p-8 text-center">
+        <p className="text-sm font-medium text-navy">No se pudieron cargar las ofertas</p>
+        <p className="max-w-md text-xs text-muted">{loadError}</p>
+        <button
+          type="button"
+          onClick={() => void loadData()}
+          className="rounded-md bg-navy px-3 py-1.5 text-xs font-medium text-white hover:bg-navy/90"
+        >
+          Reintentar
+        </button>
       </div>
     );
   }

@@ -32,7 +32,10 @@ export function catalogNeedsForPath(pathname: string): CatalogScope {
   }
 
   if (pathname.startsWith("/admin/ofertas")) {
-    return { assets: true, compradores: false, vendedores: true };
+    // Las ofertas resuelven solo los inmuebles de esas filas
+    // (fetchAssetByIdForAdmin). Pedir el catálogo completo (miles de
+    // activos) bloquea las server actions y deja el spinner colgado.
+    return { assets: false, compradores: false, vendedores: true };
   }
 
   if (pathname.startsWith("/admin/oportunidades")) {

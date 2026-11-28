@@ -91,6 +91,16 @@ describe("PortalDetailClient", () => {
     expect(displaySituacion(empty)).toBe("—");
   });
 
+  it("en la ficha pública no hay pestaña Documentos (van en el acceso privado)", () => {
+    render(<PortalDetailClient asset={makeAsset()} siblings={[]} />);
+    const tabs = document.querySelector("nav") ?? document.body;
+    expect(screen.getByRole("button", { name: "Descripción" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Características" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Propietario" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Documentos" })).not.toBeInTheDocument();
+    expect(document.getElementById("documentos")).toBeNull();
+  });
+
   it("muestra la sección de colaterales cuando hay siblings", () => {
     const sib = makeAsset({ id: "SIB-1", pob: "Otra Población", activoId: "ACT-COMMON" });
     const main = makeAsset({ activoId: "ACT-COMMON" });

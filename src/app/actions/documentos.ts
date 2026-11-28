@@ -49,11 +49,15 @@ function guessIconType(name: string): string {
 
 type ServiceClient = Awaited<ReturnType<typeof createServiceClient>>;
 
-async function resolveCompradorId(session: UserSession, sb: ServiceClient): Promise<string | null> {
-  if (session.compradorId) return session.compradorId;
+async function resolveComprador(
+  session: UserSession,
+  sb: ServiceClient,
+): Promise<{ id: string; accesoPortal: "activo" | "sin_acceso" | null } | null> {
   if (session.role !== "cliente") return null;
-  let query = sb.from("compradores").select("id");
-  if (session.userId) {
+  let query = sb.from("compradores").select("id, acceso");
+  if (session.compradorId) {
+    query = query.eq("id", session.compradorId);
+  } else if (session.userId) {
     query = query.or(`user_id.eq.${session.userId},email.ilike.${session.email}`);
   } else if (session.email) {
     query = query.ilike("email", session.email);
@@ -61,8 +65,16 @@ async function resolveCompradorId(session: UserSession, sb: ServiceClient): Prom
     return null;
   }
   const { data, error } = await query.limit(1).maybeSingle();
-  if (error) throw new Error(error.message);
-  return (data?.id as string | undefined) ?? null;
+  if (error && !session.compradorId) throw new Error(error.message);
+  const id = (data?.id as string | undefined) ?? session.compradorId ?? null;
+  if (!id) return null;
+  const acceso = data?.acceso === "activo" ? "activo" : data?.acceso === "sin_acceso" ? "sin_acceso" : null;
+  return { id, accesoPortal: acceso };
+}
+
+async function resolveCompradorId(session: UserSession, sb: ServiceClient): Promise<string | null> {
+  const row = await resolveComprador(session, sb);
+  return row?.id ?? null;
 }
 
 async function invitedCompradorAssetIds(
@@ -138,10 +150,11 @@ async function actorFor(session: UserSession, sb: ServiceClient, assetIds: strin
       };
     }
     case "cliente": {
-      const [compradorId, userId] = await Promise.all([
-        resolveCompradorId(session, sb),
+      const [comprador, userId] = await Promise.all([
+        resolveComprador(session, sb),
         resolveSessionUserId(session, sb),
       ]);
+      const compradorId = comprador?.id ?? null;
       const [accepted, invited] = await Promise.all([
         acceptedNdaAssetIds(sb, userId, assetIds),
         invitedCompradorAssetIds(sb, compradorId, assetIds),
@@ -151,6 +164,7 @@ async function actorFor(session: UserSession, sb: ServiceClient, assetIds: strin
         compradorId,
         acceptedNdaAssetIds: accepted,
         invitedAssetIds: invited,
+        accesoPortal: comprador?.accesoPortal ?? null,
       };
     }
     default: {
