@@ -5,7 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect } from "react";
 import {
   Building2, ShoppingCart, Handshake, CheckSquare, BarChart3,
-  Settings, LogOut, FileText, BookOpen, Zap, type LucideIcon,
+  Settings, LogOut, FileText, BookOpen, Zap, MessageCircle, type LucideIcon,
 } from "lucide-react";
 import { signOut } from "@/app/login/actions";
 import { canViewSection } from "@/lib/auth-helpers";
@@ -21,9 +21,11 @@ interface NavItem {
   href: string;
   label: string;
   icon: LucideIcon;
-  sectionId: SectionId | "config" | "guia-staging";
+  sectionId: SectionId | "config" | "guia-staging" | "asistente";
   sep?: boolean;
   stagingOnly?: boolean;
+  /** Solo el administrador (no entra en los permisos por sección del agente). */
+  adminOnly?: boolean;
 }
 
 const ALL_NAV_ITEMS: NavItem[] = [
@@ -33,6 +35,7 @@ const ALL_NAV_ITEMS: NavItem[] = [
   { href: "/admin/tareas",       label: "Tareas",      icon: CheckSquare,  sectionId: "tareas", sep: true },
   { href: "/admin/ofertas",      label: "Ofertas",     icon: FileText,     sectionId: "ofertas" },
   { href: "/admin/oportunidades", label: "Cruce",      icon: Zap,          sectionId: "oportunidades" },
+  { href: "/admin/asistente",    label: "Asistente",   icon: MessageCircle, sectionId: "asistente", adminOnly: true },
   { href: "/admin/informes",     label: "Informes",    icon: BarChart3,    sectionId: "informes" },
   { href: "/admin/config",       label: "Config",      icon: Settings,     sectionId: "config", sep: true },
   {
@@ -62,6 +65,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
     if (item.stagingOnly) {
       return showStagingGuide && session.role === "admin";
     }
+    if (item.adminOnly) return session.role === "admin";
     return canViewSection(session, item.sectionId as SectionId | "config", permissions);
   });
 
@@ -74,7 +78,8 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
     isGuiaStaging,
     showStagingGuide,
   };
-  const sectionAllowed = isAdminSectionAllowed(access);
+  const isAsistente = pathname.startsWith("/admin/asistente");
+  const sectionAllowed = isAsistente ? session?.role === "admin" : isAdminSectionAllowed(access);
   const redirectToActivos = shouldRedirectVendorToActivos(access);
 
   useEffect(() => {

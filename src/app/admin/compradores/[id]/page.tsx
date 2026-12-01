@@ -3,7 +3,6 @@
 import { use, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useApp } from "@/lib/context";
-import { chatMessages } from "@/lib/mock-data";
 import Link from "next/link";
 import type { Comprador, CompradorAcceso } from "@/lib/types";
 import {
@@ -14,7 +13,6 @@ import {
   Upload,
   FileText,
   Download,
-  Send,
   Save,
   Loader2,
   CheckCircle,
@@ -46,11 +44,12 @@ import { datosFirmaFromComprador, nombreVisible, type DatosFirma } from "@/lib/c
 import { DatosFirmaFields, DatosOfertaEstado } from "@/components/DatosFirmaFields";
 import { DemandaBloque } from "@/components/DemandaBloque";
 import { ActivosEnviadosBloque } from "@/components/ActivosEnviadosBloque";
+import { ConversacionWhatsapp } from "@/components/asistente/ConversacionWhatsapp";
 
 const tabs = [
   { icon: User, label: "Datos" },
   { icon: FolderOpen, label: "Documentos" },
-  { icon: MessageSquare, label: "Conversación" },
+  { icon: MessageSquare, label: "WhatsApp" },
 ];
 
 export default function CompradorDetailPage({ params }: { params: Promise<{ id: string }> }) {
@@ -132,7 +131,7 @@ export default function CompradorDetailPage({ params }: { params: Promise<{ id: 
         <div className="flex-1 overflow-y-auto bg-cream p-6">
           {tab === 0 && <TabDatos c={c} isAgente={isAgente} />}
           {tab === 1 && <TabDocs />}
-          {tab === 2 && <TabConversacion />}
+          {tab === 2 && <TabConversacion compradorId={c.id} isAgente={isAgente} />}
         </div>
       </div>
     </>
@@ -603,24 +602,14 @@ function TabDocs() {
   );
 }
 
-function TabConversacion() {
+function TabConversacion({ compradorId, isAgente }: { compradorId: string; isAgente: boolean }) {
+  if (isAgente) {
+    return <p className="text-sm text-muted">El historial de WhatsApp lo gestiona el administrador.</p>;
+  }
   return (
-    <>
-      <div className="flex max-h-[400px] flex-col gap-2 overflow-y-auto">
-        {chatMessages.map((m, i) => (
-          <div key={i} className={`max-w-[76%] rounded-lg px-3 py-2 text-sm leading-relaxed ${
-            m.from === "cli" ? "self-start bg-white text-text" : "self-end bg-navy text-white"
-          }`}>
-            {m.text}
-            <div className={`mt-0.5 text-[10px] ${m.from === "cli" ? "text-muted" : "text-right text-white/40"}`}>{m.time}</div>
-          </div>
-        ))}
-      </div>
-      <div className="mt-4 flex gap-2">
-        <textarea className="flex-1 rounded-md border border-border p-2.5 text-sm outline-none focus:border-navy" rows={2} placeholder="Escribe un mensaje..." />
-        <button className="flex items-center gap-1 self-end rounded-md bg-gold px-3.5 py-2.5 text-xs font-medium text-white hover:bg-gold2"><Send size={12} /></button>
-      </div>
-    </>
+    <SectionCard title="Conversación de WhatsApp (asistente)">
+      <ConversacionWhatsapp compradorId={compradorId} />
+    </SectionCard>
   );
 }
 

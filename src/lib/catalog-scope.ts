@@ -22,6 +22,8 @@ export function catalogNeedsForPath(pathname: string): CatalogScope {
   if (pathname.startsWith("/admin/tareas")) return { ...EMPTY_CATALOG_SCOPE };
   if (pathname.startsWith("/admin/guia-staging")) return { ...EMPTY_CATALOG_SCOPE };
   if (pathname.startsWith("/admin/notificaciones")) return { ...EMPTY_CATALOG_SCOPE };
+  // El asistente lee sus propias tablas por server action.
+  if (pathname.startsWith("/admin/asistente")) return { ...EMPTY_CATALOG_SCOPE };
 
   if (pathname.startsWith("/admin/informes") || pathname.startsWith("/admin/config")) {
     return { assets: true, compradores: true, vendedores: true };

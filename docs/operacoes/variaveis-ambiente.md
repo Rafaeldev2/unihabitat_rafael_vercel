@@ -74,3 +74,7 @@ Ver [deploy-vercel.md](deploy-vercel.md).
 - [`.env.example`](../../.env.example)
 - [`src/lib/email/send.ts`](../../src/lib/email/send.ts)
 - [`src/lib/catastro/geoapify.ts`](../../src/lib/catastro/geoapify.ts)
+
+## Asistente de WhatsApp
+
+Variables `ASISTENTE_*` y `WHATSAPP_*`: ver [docs/asistente-whatsapp.md](../asistente-whatsapp.md#variables-de-entorno).

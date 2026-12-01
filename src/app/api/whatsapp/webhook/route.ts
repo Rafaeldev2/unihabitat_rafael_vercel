@@ -1,8 +1,9 @@
 import { NextResponse } from "next/server";
 import { createServiceClient } from "@/lib/supabase/server";
+import { atenderMensaje } from "@/lib/asistente/atender";
+import { verificarFirmaMeta } from "@/lib/asistente/firma-meta";
 import {
   extraerMensajesWhatsapp,
-  telefonosEquivalentes,
   verificarWebhookWhatsapp,
   whatsappHabilitado,
 } from "@/lib/whatsapp";
@@ -37,9 +38,14 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
   if (!whatsappHabilitado(process.env)) return desactivado();
+  const rawBody = await request.text();
+  const firma = verificarFirmaMeta(rawBody, request.headers.get("x-hub-signature-256"), process.env);
+  if (!firma.ok) {
+    return NextResponse.json({ ok: false, error: firma.error }, { status: 401 });
+  }
   let payload: unknown;
   try {
-    payload = await request.json();
+    payload = JSON.parse(rawBody);
   } catch {
     return NextResponse.json({ ok: false, error: "Cuerpo no válido" }, { status: 400 });
   }
@@ -48,28 +54,23 @@ export async function POST(request: Request) {
 
   try {
     const sb = await createServiceClient();
-    const { data, error } = await sb.from("compradores").select("id, tel");
-    if (error) throw new Error(error.message);
-    const compradores = (data ?? []) as Array<{ id: string; tel: string | null }>;
     let guardados = 0;
+    let respuestas = 0;
     for (const mensaje of mensajes) {
-      const comprador = compradores.find((row) => telefonosEquivalentes(row.tel, mensaje.telefono));
-      const { error: insertError } = await sb.from("whatsapp_mensajes").insert({
-        comprador_id: comprador?.id ?? null,
-        telefono: mensaje.telefono,
+      // Guarda el entrante, lo enlaza al comprador por teléfono y, si la
+      // conversación está en modo bot, contesta el asistente (dry-run hasta
+      // que haya número de WhatsApp Business).
+      const r = await atenderMensaje(sb, mensaje.telefono, mensaje.cuerpo, {
+        canal: "whatsapp",
         wamid: mensaje.wamid,
-        direccion: "entrante",
         tipo: mensaje.tipo,
-        cuerpo: mensaje.cuerpo,
         raw: payload,
       });
-      if (insertError) {
-        if (insertError.code === "23505") continue;
-        throw new Error(insertError.message);
-      }
+      if (r.duplicado) continue;
       guardados += 1;
+      if (r.respuesta) respuestas += 1;
     }
-    return NextResponse.json({ ok: true, guardados });
+    return NextResponse.json({ ok: true, guardados, respuestas });
   } catch (err) {
     const message = err instanceof Error ? err.message : "No se pudo guardar el mensaje";
     console.error("[whatsapp] webhook:", message);
