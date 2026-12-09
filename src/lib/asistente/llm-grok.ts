@@ -14,7 +14,7 @@ import type { AccionMotor, DecisionMotor, EstadoConversacion, PuertoMotor } from
 import { leerMensajes } from "./servicio";
 
 export const XAI_ENDPOINT = "https://api.x.ai/v1";
-export const MODELO_GROK_POR_DEFECTO = "grok-3-mini";
+export const MODELO_GROK_POR_DEFECTO = "grok-3-mini-fast";
 
 interface MensajeOpenAI {
   role: "system" | "user" | "assistant" | "tool";
@@ -40,6 +40,7 @@ interface RespuestaOpenAI {
     };
     finish_reason: string | null;
   }>;
+  model?: string;
 }
 
 export interface ClienteGrok {
@@ -49,6 +50,7 @@ export interface ClienteGrok {
     tools?: unknown[];
     max_tokens?: number;
     temperature?: number;
+    reasoning_effort?: "low" | "high";
   }): Promise<RespuestaOpenAI>;
 }
 
@@ -75,24 +77,11 @@ function fichaParaContexto(f: FichaActivoAsistente): string {
 }
 
 export function sistemaGrok(nombreAsistente: string): string {
-  return `Eres ${nombreAsistente}, el asistente comercial de Unihabitat por WhatsApp. Unihabitat vende activos inmobiliarios REO, NPL y cesiones de remate en España.
+  return `Eres ${nombreAsistente}, asistente de Unihabitat (activos REO, NPL, cesiones de remate en España).
 
-REGLAS ESTRICTAS:
-- Responde SIEMPRE en español, breve (máximo 5 líneas) y en tono cercano pero profesional.
-- USA las herramientas para obtener datos reales del CRM. NUNCA inventes ocupación, precio, cargas, plazos ni datos del activo.
-- Si la información no está en la ficha del activo, llama a escalar_pregunta y dile al comprador que lo consultas con el equipo.
-- Para ofertas: confirma importe y activo con el comprador antes de llamar a crear_oferta.
-- NO prometas nada en nombre de la propiedad. Unihabitat revisa cada oferta.
-- NO compartas datos de otros compradores ni del propietario.
-- Para visitas: recoge la disponibilidad del comprador y llama a solicitar_visita. NO confirmes fecha ni hora tú solo.
-- Cuando pregunten qué es un NPL, CDR o cesión de remate, explícalo brevemente y remite a la información del activo específico.
+REGLAS: Español, breve (3-4 líneas), cercano. USA herramientas para datos reales. NUNCA inventes. Si no sabes: escalar_pregunta. Visitas: llama solicitar_visita con disponibilidad; NO confirmes fecha. Ofertas: confirma antes de crear_oferta.
 
-TIPOS DE OPERACIÓN (base de conocimiento):
-- NPL (Non-Performing Loan): Se compra el crédito hipotecario, no el inmueble directamente. El comprador pasa a ser el acreedor y puede negociar con el deudor o ejecutar la garantía.
-- CDR (Cesión de Remate): Se adquiere el derecho de remate de una subasta judicial. Tras la adjudicación, el cesionario obtiene el inmueble.
-- REO/Venta directa: Compraventa tradicional del inmueble, libre o ocupado según el estado.
-
-Recuerda: si no sabes algo, NO inventes. Escala al gestor.`;
+NPL=compra crédito hipotecario. CDR=derecho de remate de subasta. REO=compraventa directa.`;
 }
 
 const HERRAMIENTAS_GROK = [
@@ -188,13 +177,18 @@ export function crearClienteGrok(apiKey: string, endpoint: string = XAI_ENDPOINT
   };
 }
 
+export interface ResultadoDecisorGrok extends DecisionMotor {
+  modeloUsado?: string;
+}
+
 export function crearDecisorGrok(
   sb: SupabaseClient | null,
   opciones: { cliente: ClienteGrok; modelo?: string; maxPasos?: number; nombreAsistente?: string },
 ) {
-  return async function decidir(conv: EstadoConversacion, texto: string, puerto: PuertoMotor): Promise<DecisionMotor> {
+  return async function decidir(conv: EstadoConversacion, texto: string, puerto: PuertoMotor): Promise<ResultadoDecisorGrok> {
     const acciones: AccionMotor[] = [];
     let assetId = conv.ultimoAssetId;
+    let modeloUsado: string | undefined;
     const nombreAsistente = opciones.nombreAsistente ?? "Rubén";
 
     const historial = sb ? (await leerMensajes(sb, conv.id, 200)).slice(-12) : [];
@@ -225,14 +219,18 @@ export function crearDecisorGrok(
     const sistema = `${sistemaGrok(nombreAsistente)}\n\nContexto actual: ${contextoComprador}`;
 
     for (let paso = 0; paso < (opciones.maxPasos ?? 5); paso++) {
+      const modelo = opciones.modelo ?? MODELO_GROK_POR_DEFECTO;
+      const usaReasoning = modelo.includes("mini");
       const res = await opciones.cliente.completar({
-        model: opciones.modelo ?? MODELO_GROK_POR_DEFECTO,
-        max_tokens: 600,
-        temperature: 0.7,
+        model: modelo,
+        max_tokens: 400,
+        temperature: 0.6,
+        reasoning_effort: usaReasoning ? "low" : undefined,
         messages: [{ role: "system", content: sistema }, ...mensajes],
         tools: HERRAMIENTAS_GROK,
       });
 
+      if (res.model) modeloUsado = res.model;
       const choice = res.choices[0];
       if (!choice) throw new Error("Respuesta vacía de Grok");
 
@@ -246,6 +244,7 @@ export function crearDecisorGrok(
           etiquetas: conv.etiquetas,
           acciones,
           intencion: "pregunta",
+          modeloUsado,
         };
       }
 
@@ -296,14 +295,28 @@ export function crearDecisorGrok(
             case "solicitar_visita": {
               const id = String(args.asset_id ?? assetId ?? "");
               const disponibilidad = String(args.disponibilidad ?? "");
-              const q = await puerto.escalarPregunta({
-                conversacion: conv,
-                assetId: id,
-                pregunta: `Solicitud de visita. Disponibilidad del comprador: ${disponibilidad}`,
-              });
-              acciones.push({ tipo: "pregunta_escalada", preguntaId: q.id, assetId: id });
-              acciones.push({ tipo: "aviso_gestor", motivo: `Solicitud de visita para ${id}` });
-              salida = { ok: true, mensaje: "Solicitud de visita registrada. El gestor contactará para confirmar." };
+              if (!disponibilidad) {
+                salida = { error: "Falta la disponibilidad del comprador" };
+                break;
+              }
+              if (puerto.crearSolicitudVisita) {
+                const v = await puerto.crearSolicitudVisita({
+                  conversacion: conv,
+                  assetId: id,
+                  disponibilidad,
+                });
+                acciones.push({ tipo: "solicitud_visita_creada", visitaId: v.id, assetId: id });
+                salida = { ok: true, mensaje: "Solicitud de visita registrada. El gestor contactará para confirmar." };
+              } else {
+                const q = await puerto.escalarPregunta({
+                  conversacion: conv,
+                  assetId: id,
+                  pregunta: `Solicitud de visita. Disponibilidad del comprador: ${disponibilidad}`,
+                });
+                acciones.push({ tipo: "pregunta_escalada", preguntaId: q.id, assetId: id });
+                acciones.push({ tipo: "aviso_gestor", motivo: `Solicitud de visita para ${id}` });
+                salida = { ok: true, mensaje: "Solicitud de visita registrada. El gestor contactará para confirmar." };
+              }
               break;
             }
             case "buscar_alternativas": {

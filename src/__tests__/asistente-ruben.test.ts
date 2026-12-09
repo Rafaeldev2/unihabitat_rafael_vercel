@@ -271,3 +271,93 @@ describe("motor: solicitud de visita con disponibilidad", () => {
     expect(visitaCreada).toBe(false);
   });
 });
+
+describe("Grok: modelo por defecto y configuración", () => {
+  it("modelo por defecto es grok-3-mini-fast", async () => {
+    const { MODELO_GROK_POR_DEFECTO } = await import("@/lib/asistente/llm-grok");
+    expect(MODELO_GROK_POR_DEFECTO).toBe("grok-3-mini-fast");
+  });
+
+  it("sistemaGrok es compacto (menos de 500 chars)", async () => {
+    const { sistemaGrok } = await import("@/lib/asistente/llm-grok");
+    const sistema = sistemaGrok("Rubén");
+    expect(sistema.length).toBeLessThan(500);
+  });
+});
+
+describe("Grok: herramienta solicitar_visita usa crearSolicitudVisita", () => {
+  it("llama a crearSolicitudVisita si está disponible en el puerto", async () => {
+    const { crearDecisorGrok } = await import("@/lib/asistente/llm-grok");
+    const { construirFicha } = await import("@/lib/asistente/conocimiento");
+    const ficha = construirFicha({ id: "DEMO-WA-104", tip: "Vivienda", pob: "Getafe", prov: "Madrid", precio: 165000, pub: true }, [], "", null);
+    
+    let visitaCreada = false;
+    let preguntaEscalada = false;
+    
+    const clienteMock = {
+      completar: async () => ({
+        choices: [{
+          message: {
+            content: null,
+            tool_calls: [{
+              id: "tc1",
+              type: "function" as const,
+              function: { name: "solicitar_visita", arguments: JSON.stringify({ asset_id: "DEMO-WA-104", disponibilidad: "martes y jueves" }) },
+            }],
+          },
+          finish_reason: "tool_calls",
+        }],
+        model: "grok-3-mini-fast",
+      }),
+    };
+    
+    const puerto = {
+      resolverActivo: async () => ficha,
+      fichaActivo: async () => ficha,
+      buscarActivos: async () => [],
+      escalarPregunta: async () => { preguntaEscalada = true; return { id: "q1" }; },
+      crearOferta: async () => ({ ok: true as const, ofertaId: "o1" }),
+      crearSolicitudVisita: async () => { visitaCreada = true; return { id: "v1" }; },
+    };
+    
+    const conv = { id: "c", modo: "bot" as const, ultimoAssetId: "DEMO-WA-104", contexto: {}, etiquetas: [], nombreComprador: "Laura", compradorId: "x", telefono: "123" };
+    
+    const decidir = crearDecisorGrok(null, { cliente: clienteMock, modelo: "grok-3-mini-fast" });
+    
+    // La función hará una segunda llamada después del tool call; mockear esa también
+    let llamadas = 0;
+    clienteMock.completar = async () => {
+      llamadas++;
+      if (llamadas === 1) {
+        return {
+          choices: [{
+            message: {
+              content: null,
+              tool_calls: [{
+                id: "tc1",
+                type: "function" as const,
+                function: { name: "solicitar_visita", arguments: JSON.stringify({ asset_id: "DEMO-WA-104", disponibilidad: "martes y jueves" }) },
+              }],
+            },
+            finish_reason: "tool_calls",
+          }],
+          model: "grok-3-mini-fast",
+        };
+      }
+      return {
+        choices: [{
+          message: { content: "He registrado tu solicitud de visita.", tool_calls: undefined },
+          finish_reason: "stop",
+        }],
+        model: "grok-3-mini-fast",
+      };
+    };
+    
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const d = await decidir(conv as any, "Quiero visitar, estoy libre martes y jueves", puerto as any);
+    
+    expect(visitaCreada).toBe(true);
+    expect(preguntaEscalada).toBe(false);
+    expect(d.acciones.some((a) => a.tipo === "solicitud_visita_creada")).toBe(true);
+  });
+});

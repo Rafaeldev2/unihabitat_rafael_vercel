@@ -9,12 +9,6 @@ import {
   descartarPreguntaAsistente,
   descartarPropuestaActualizacionAsistente,
   descartarPropuestaAsistente,
-  fetchConversaciones,
-  fetchEstadoAsistente,
-  fetchPreguntasAsistente,
-  fetchPropuestasActualizacion,
-  fetchPropuestasAsistente,
-  fetchSolicitudesVisita,
   generarOportunidadesAsistente,
   generarUpsellAsistente,
   gestionarVisitaAsistente,
@@ -48,25 +42,24 @@ export default function AsistentePage() {
   const [ocupado, setOcupado] = useState<string | null>(null);
 
   const cargar = useCallback(async () => {
-    const [e, p, pr, act, vis, c] = await Promise.all([
-      fetchEstadoAsistente(),
-      fetchPreguntasAsistente("pendiente"),
-      fetchPropuestasAsistente("pendiente"),
-      fetchPropuestasActualizacion("pendiente"),
-      fetchSolicitudesVisita("pendiente"),
-      fetchConversaciones(),
-    ]);
-    if (e.ok) setEstado(e.estado);
-    if (p.ok) setPreguntas(p.preguntas);
-    if (pr.ok) setPropuestas(pr.propuestas);
-    if (act.ok) setActualizaciones(act.propuestas);
-    if (vis.ok) setVisitas(vis.visitas);
-    if (c.ok) {
-      setConversaciones(c.conversaciones);
-      setSeleccion((prev) => prev ?? c.conversaciones[0]?.id ?? null);
+    try {
+      const res = await fetch("/api/asistente/poll");
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        toast.error("No se pudo cargar el asistente", { description: data.error ?? `Error ${res.status}` });
+        return;
+      }
+      const data = await res.json();
+      setEstado(data.estado);
+      setPreguntas(data.preguntas ?? []);
+      setPropuestas(data.propuestas ?? []);
+      setActualizaciones(data.actualizaciones ?? []);
+      setVisitas(data.visitas ?? []);
+      setConversaciones(data.conversaciones ?? []);
+      setSeleccion((prev) => prev ?? data.conversaciones?.[0]?.id ?? null);
+    } catch (err) {
+      toast.error("No se pudo cargar el asistente", { description: err instanceof Error ? err.message : "Error de red" });
     }
-    const fallo = [e, p, pr, act, vis, c].find((r) => !r.ok);
-    if (fallo && !fallo.ok) toast.error("No se pudo cargar el asistente", { description: fallo.error });
   }, []);
 
   useEffect(() => {

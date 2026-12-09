@@ -5,7 +5,6 @@ import Link from "next/link";
 import { Bot, Building2, ExternalLink, Hand, Loader2, RefreshCw, Send, UserRound } from "lucide-react";
 import {
   enviarMensajeGestor,
-  fetchConversacion,
   setModoConversacion,
   type ConversacionDetalle,
 } from "@/app/actions/asistente";
@@ -159,13 +158,23 @@ export function ConversacionWhatsapp({
   const [error, setError] = useState<string | null>(null);
 
   const cargar = useCallback(async () => {
-    const r = await fetchConversacion({ id: conversacionId, compradorId });
-    if (!r.ok) {
-      setError(r.error);
-    } else {
+    try {
+      const params = new URLSearchParams();
+      if (conversacionId) params.set("id", conversacionId);
+      else if (compradorId) params.set("compradorId", compradorId);
+      const res = await fetch(`/api/asistente/conversacion?${params}`);
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        setError(data.error ?? `Error ${res.status}`);
+        setCargando(false);
+        return;
+      }
+      const data = await res.json();
       setError(null);
-      setConv(r.conversacion);
-      setActivo(r.infoActivo ?? null);
+      setConv(data.conversacion);
+      setActivo(data.infoActivo ?? null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Error de red");
     }
     setCargando(false);
   }, [compradorId, conversacionId]);
