@@ -53,6 +53,7 @@ async function exigirAdmin() {
 
 export interface EstadoAsistente {
   motor: string;
+  modeloGrok: string | null;
   whatsappHabilitado: boolean;
   whatsappDryRun: boolean;
   numeroConfigurado: boolean;
@@ -63,10 +64,12 @@ export interface EstadoAsistente {
 export async function fetchEstadoAsistente(): Promise<ActionResult<{ estado: EstadoAsistente }>> {
   try {
     await exigirAdmin();
+    const motor = motorConfigurado();
     return {
       ok: true,
       estado: {
-        motor: motorConfigurado(),
+        motor,
+        modeloGrok: motor === "grok" ? (process.env.XAI_MODEL ?? "grok-3-mini") : null,
         whatsappHabilitado: whatsappHabilitado(process.env),
         whatsappDryRun: whatsappEnDryRun(process.env),
         numeroConfigurado: Boolean((process.env.WHATSAPP_PHONE_NUMBER_ID ?? "").trim()),

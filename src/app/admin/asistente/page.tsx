@@ -119,7 +119,7 @@ export default function AsistentePage() {
           <h1 className="text-lg font-semibold text-navy">Asistente de WhatsApp</h1>
           {estado ? (
             <div className="flex flex-wrap items-center gap-1.5" data-testid="estado-asistente">
-              <Pill ok label={`Motor: ${estado.motor === "reglas" ? "reglas" : estado.motor === "llm" ? "LLM" : "agente externo"}`} />
+              <Pill ok label={`Motor: ${estado.motor === "reglas" ? "reglas" : estado.motor === "grok" ? `Grok (${estado.modeloGrok ?? "grok-3-mini"})` : estado.motor === "llm" ? "LLM" : "agente externo"}`} />
               <Pill ok={!estado.whatsappDryRun && estado.numeroConfigurado} label={estado.numeroConfigurado && !estado.whatsappDryRun ? "WhatsApp real" : "WhatsApp en dry-run"} />
               <Pill ok={estado.tokenAgente} label={estado.tokenAgente ? "API de agente activa" : "API de agente cerrada"} />
             </div>

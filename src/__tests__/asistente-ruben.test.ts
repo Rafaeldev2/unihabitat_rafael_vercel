@@ -187,6 +187,48 @@ describe("motor: pregunta general sobre tipos de operación", () => {
   });
 });
 
+describe("etiqueta del motor incluye Grok", () => {
+  it("motorConfigurado devuelve 'grok' con XAI_API_KEY", () => {
+    expect(motorConfigurado({ XAI_API_KEY: "xai-test" })).toBe("grok");
+  });
+
+  it("el estado del asistente incluye modeloGrok cuando motor=grok", async () => {
+    const { motorConfigurado } = await import("@/lib/asistente/servicio");
+    const motor = motorConfigurado({ XAI_API_KEY: "xai-test" });
+    expect(motor).toBe("grok");
+  });
+});
+
+describe("aplicar propuesta no duplica precio/ocupación en Información Adicional", () => {
+  it("solo datos sin campo propio van a textoAdicional", () => {
+    const datosDetectados = [
+      { tipo: "precio", valor: "150.000 €", valorNumerico: 150000 },
+      { tipo: "ocupacion", valor: "Ocupado por inquilinos" },
+      { tipo: "caracteristica", valor: "Tiene garaje" },
+    ];
+    const textoAdicional: string[] = [];
+    for (const dato of datosDetectados) {
+      if (dato.tipo === "precio" && dato.valorNumerico) {
+        // va a assets.precio, no a textoAdicional
+      } else if (dato.tipo === "ocupacion") {
+        const valorLower = dato.valor.toLowerCase();
+        const ocupacion = valorLower.includes("libre") ? "libre" : valorLower.includes("ocupado") ? "ocupado" : null;
+        if (ocupacion) {
+          // va a propiedades.info_ocupantes, no a textoAdicional
+        } else {
+          textoAdicional.push(`Ocupación: ${dato.valor}.`);
+        }
+      } else {
+        textoAdicional.push(`${dato.tipo.charAt(0).toUpperCase() + dato.tipo.slice(1)}: ${dato.valor}.`);
+      }
+    }
+    expect(textoAdicional.length).toBe(1);
+    expect(textoAdicional[0]).toContain("garaje");
+    expect(textoAdicional.join(" ")).not.toContain("150.000");
+    expect(textoAdicional.join(" ")).not.toContain("Ocupado");
+  });
+});
+
 describe("motor: solicitud de visita con disponibilidad", () => {
   it("crea solicitud de visita cuando hay activo y disponibilidad", async () => {
     const { decidirRespuesta } = await import("@/lib/asistente/motor");

@@ -661,11 +661,17 @@ export async function procesarEntrante(
 /* ------------------------------------------------------------------ */
 
 export async function cambiarModo(sb: SupabaseClient, conversacionId: string, modo: "bot" | "humano", gestor: string): Promise<void> {
-  const { error } = await sb
+  const { data, error } = await sb
     .from("asistente_conversaciones")
     .update({ modo, tomada_por: modo === "humano" ? gestor : null, updated_at: new Date().toISOString() })
-    .eq("id", conversacionId);
+    .eq("id", conversacionId)
+    .select("id, modo")
+    .single();
   if (error) throw new Error(error.message);
+  if (!data) throw new Error("Conversación no encontrada");
+  if ((data as { modo: string }).modo !== modo) {
+    throw new Error(`No se pudo cambiar el modo a ${modo}`);
+  }
 }
 
 export async function enviarComoGestor(
@@ -1221,7 +1227,7 @@ export async function aplicarPropuestaActualizacion(
     }
   }
 
-  const textoNuevo = input.textoEditado?.trim() || textoAdicional.join(" ") || texto(p.texto_para_ficha);
+  const textoNuevo = input.textoEditado?.trim() || textoAdicional.join(" ");
   if (textoNuevo) {
     const { data: info, error: infoErr } = await sb
       .from("asset_informacion_adicional")
@@ -1245,9 +1251,7 @@ export async function aplicarPropuestaActualizacion(
       { onConflict: "asset_id" },
     );
     if (upErr) throw new Error(upErr.message);
-    if (!camposActualizados.includes("informacion_adicional")) {
-      camposActualizados.push("informacion_adicional");
-    }
+    camposActualizados.push("informacion_adicional");
   }
 
   await sb
