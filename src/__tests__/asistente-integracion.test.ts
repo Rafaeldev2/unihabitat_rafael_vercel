@@ -11,6 +11,7 @@ import { crearDecisorLlm, type ClienteLlm } from "@/lib/asistente/llm";
 import { respuestaMcp } from "@/lib/asistente/mcp";
 import type { EstadoConversacion, PuertoMotor } from "@/lib/asistente/motor";
 import { dentroDeVentana, payloadTexto, proveedorMeta, proveedorSimulador } from "@/lib/asistente/proveedor";
+import { GRAPH_API_VERSION } from "@/lib/whatsapp";
 import { candidatosReferencia, motorConfigurado } from "@/lib/asistente/servicio";
 
 const TOKEN = "t".repeat(32);
@@ -42,7 +43,8 @@ describe("proveedor de WhatsApp del asistente", () => {
     const r = await p.enviarTexto("600 000 101", "hola");
     expect(r).toMatchObject({ estado: "enviado", wamid: "wamid.X", modo: "texto" });
     const [url, init] = fetchImpl.mock.calls[0] as unknown as [string, { body: string }];
-    expect(url).toContain("/123/messages");
+    expect(url).toBe(`https://graph.facebook.com/${GRAPH_API_VERSION}/123/messages`);
+    expect(GRAPH_API_VERSION).toBe("v27.0");
     expect(JSON.parse(init.body)).toEqual(payloadTexto("34600000101", "hola"));
   });
 
@@ -67,13 +69,18 @@ describe("seguridad de las rutas", () => {
     expect(comprobarToken(`Bearer ${TOKEN}`, { ASISTENTE_API_TOKEN: TOKEN })).toEqual({ ok: true });
   });
 
-  it("firma de Meta: obligatoria fuera de dry-run", () => {
+  it("firma de Meta: obligatoria con WHATSAPP_ENABLED, también en dry-run", () => {
     const body = '{"entry":[]}';
-    expect(verificarFirmaMeta(body, null, { WHATSAPP_DRY_RUN: "true" }).ok).toBe(true);
-    expect(verificarFirmaMeta(body, null, { WHATSAPP_DRY_RUN: "false" }).ok).toBe(false);
-    const env = { WHATSAPP_APP_SECRET: "s3cr3t", WHATSAPP_DRY_RUN: "false" };
+    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const sinSecreto = verificarFirmaMeta(body, null, { WHATSAPP_ENABLED: "true", WHATSAPP_DRY_RUN: "true" });
+    expect(sinSecreto.ok).toBe(false);
+    if (!sinSecreto.ok) expect(sinSecreto.error).toContain("WHATSAPP_APP_SECRET");
+    expect(log.mock.calls.some((call) => JSON.stringify(call).includes("WHATSAPP_APP_SECRET"))).toBe(true);
+    log.mockRestore();
+    const env = { WHATSAPP_ENABLED: "true", WHATSAPP_APP_SECRET: "s3cr3t", WHATSAPP_DRY_RUN: "true" };
     expect(verificarFirmaMeta(body, firmaEsperada(body, "s3cr3t"), env).ok).toBe(true);
     expect(verificarFirmaMeta(body, firmaEsperada(body, "otro"), env).ok).toBe(false);
+    expect(verificarFirmaMeta(body, null, env).ok).toBe(false);
   });
 });
 

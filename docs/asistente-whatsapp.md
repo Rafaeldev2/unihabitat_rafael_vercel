@@ -84,7 +84,7 @@ Todos los endpoints de agente exigen `Authorization: Bearer <ASISTENTE_API_TOKEN
 | `POST /api/asistente/herramientas/{nombre}` | Ejecuta una herramienta. Cuerpo = argumentos JSON. Respuesta `{ ok, resultado }` o `{ ok:false, error }` |
 | `POST /api/asistente/mcp` | Servidor **MCP** (Streamable HTTP, JSON-RPC: `initialize`, `tools/list`, `tools/call`, `ping`) |
 | `GET /api/whatsapp/webhook` | Verificación de Meta (`hub.challenge`) |
-| `POST /api/whatsapp/webhook` | Mensajes entrantes de Meta. Comprueba `X-Hub-Signature-256` con `WHATSAPP_APP_SECRET` (obligatoria fuera de dry-run) |
+| `POST /api/whatsapp/webhook` | Mensajes entrantes de Meta. Comprueba `X-Hub-Signature-256` con `WHATSAPP_APP_SECRET` (obligatoria siempre que `WHATSAPP_ENABLED=true`, también en dry-run). Graph API `v27.0`. |
 
 Herramientas:
 
@@ -160,7 +160,7 @@ Para Grok Bot vía **MCP**: añadir un conector MCP HTTP con URL `https://<domin
 | `WHATSAPP_PHONE_NUMBER_ID` | Para número real | — | Meta |
 | `WHATSAPP_ACCESS_TOKEN` | Para número real | — | Meta |
 | `WHATSAPP_VERIFY_TOKEN` | Para número real | — | Verificación del webhook |
-| `WHATSAPP_APP_SECRET` | Para número real | — | Firma `X-Hub-Signature-256` |
+| `WHATSAPP_APP_SECRET` | Sí, si `WHATSAPP_ENABLED=true` | — | Firma `X-Hub-Signature-256`. Sin ella el POST se rechaza, también en dry-run |
 | `WHATSAPP_TEMPLATE_OPORTUNIDADES` | Para proactivos reales | — | Plantilla fuera de 24 h |
 
 ## Base de datos

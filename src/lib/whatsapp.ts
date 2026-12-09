@@ -9,7 +9,16 @@
 
 import { resumenOportunidadesWhatsapp } from "@/lib/aviso-comprador";
 
-const GRAPH_VERSION = "v21.0";
+/**
+ * Versión vigente de Graph API (Meta, 4 nov 2026).
+ * Una sola constante para envíos, acuses de lectura y el webhook.
+ * v23.0 sigue viva hasta octubre de 2027; usamos la vigente.
+ */
+export const GRAPH_API_VERSION = "v27.0";
+
+export function urlGraphMensajes(phoneNumberId: string): string {
+  return `https://graph.facebook.com/${GRAPH_API_VERSION}/${phoneNumberId}/messages`;
+}
 
 export interface WhatsappEnv {
   WHATSAPP_ENABLED?: string;
@@ -210,7 +219,7 @@ export async function enviarWhatsappOportunidades(
     return "error";
   }
   try {
-    const response = await fetchImpl(`https://graph.facebook.com/${GRAPH_VERSION}/${phoneNumberId}/messages`, {
+    const response = await fetchImpl(urlGraphMensajes(phoneNumberId), {
       method: "POST",
       headers: {
         Authorization: `Bearer ${token}`,

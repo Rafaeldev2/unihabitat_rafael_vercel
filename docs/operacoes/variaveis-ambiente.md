@@ -47,6 +47,7 @@ Sem `RESEND_API_KEY`, `sendEmail()` devolve `ok: false` com mensagem clara.
 | `WHATSAPP_ACCESS_TOKEN` | — | Token de la Cloud API. Secreto. |
 | `WHATSAPP_TEMPLATE_OPORTUNIDADES` | — | Plantilla con cuerpo `{{1}}` nombre y `{{2}}` resumen. |
 | `WHATSAPP_VERIFY_TOKEN` | — | Token que Meta envía en el GET de verificación del webhook. |
+| `WHATSAPP_APP_SECRET` | — | App Secret de Meta. Obligatorio si `WHATSAPP_ENABLED=true`: valida `X-Hub-Signature-256` también en dry-run. |
 
 ## URLs públicas
 

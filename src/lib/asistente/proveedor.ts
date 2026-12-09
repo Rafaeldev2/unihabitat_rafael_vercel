@@ -13,13 +13,12 @@
 import {
   payloadPlantillaOportunidades,
   telefonoWhatsapp,
+  urlGraphMensajes,
   whatsappEnDryRun,
   whatsappHabilitado,
   type OportunidadWhatsapp,
   type WhatsappEnv,
 } from "@/lib/whatsapp";
-
-const GRAPH_VERSION = "v21.0";
 
 /** Ventana de atención de Meta: fuera de 24 h desde el último mensaje del cliente hay que usar plantilla. */
 export const VENTANA_SESION_MS = 24 * 60 * 60 * 1000;
@@ -101,7 +100,7 @@ export function proveedorMeta(env: WhatsappEnv = process.env, fetchImpl: FetchLi
       return { estado: "error", wamid: null, detalle: "Falta WHATSAPP_PHONE_NUMBER_ID o WHATSAPP_ACCESS_TOKEN", modo };
     }
     try {
-      const res = await fetchImpl(`https://graph.facebook.com/${GRAPH_VERSION}/${phoneNumberId}/messages`, {
+      const res = await fetchImpl(urlGraphMensajes(phoneNumberId), {
         method: "POST",
         headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
         body: JSON.stringify(body),

@@ -1,11 +1,11 @@
 /**
  * Firma `X-Hub-Signature-256` de los POST de Meta (HMAC-SHA256 del cuerpo
- * con el App Secret). Con WHATSAPP_APP_SECRET se exige siempre. Sin él solo
- * se aceptan POST mientras WhatsApp esté en dry-run (staging/simulación).
+ * con el App Secret). Con WHATSAPP_ENABLED=true es obligatoria, también en
+ * dry-run: sin WHATSAPP_APP_SECRET se rechaza el POST.
  */
 
 import { createHmac, timingSafeEqual } from "node:crypto";
-import { whatsappEnDryRun, type WhatsappEnv } from "@/lib/whatsapp";
+import type { WhatsappEnv } from "@/lib/whatsapp";
 
 export function firmaEsperada(body: string, secret: string): string {
   return `sha256=${createHmac("sha256", secret).update(body, "utf8").digest("hex")}`;
@@ -18,8 +18,9 @@ export function verificarFirmaMeta(
 ): { ok: true } | { ok: false; error: string } {
   const secret = (env.WHATSAPP_APP_SECRET ?? "").trim();
   if (!secret) {
-    if (whatsappEnDryRun(env)) return { ok: true };
-    return { ok: false, error: "Falta WHATSAPP_APP_SECRET para validar la firma de Meta" };
+    const error = "Falta WHATSAPP_APP_SECRET: con WHATSAPP_ENABLED=true la firma X-Hub-Signature-256 es obligatoria (también en dry-run)";
+    console.error("[whatsapp]", error);
+    return { ok: false, error };
   }
   const recibida = (cabecera ?? "").trim();
   const esperada = firmaEsperada(body, secret);
