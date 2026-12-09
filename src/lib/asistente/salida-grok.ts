@@ -1,6 +1,6 @@
 /**
- * Ajustes deterministas de la salida de Grok: visita afirmada sin
- * herramienta y cierres de agradecimiento.
+ * Ajustes deterministas de la salida de Grok: visitas que el modelo
+ * afirma sin herramienta, cierres y formato de WhatsApp.
  */
 
 import { fold } from "./conocimiento";
@@ -51,4 +51,17 @@ export function sinAfirmacionDeVisita(texto: string): string {
   const limpios = trozos.map((t) => t.trim()).filter((t) => t && !marcaCierreVisita(t));
   if (limpios.length) return limpios.join("\n");
   return TEXTO_VISITA_NO_REGISTRADA;
+}
+
+/**
+ * Markdown de chat → formato de WhatsApp.
+ * `**negrita**` pasa a `*negrita*`, se quitan encabezados `#` y
+ * `[texto](url)` pasa a `texto url`. Las listas con «- » se dejan igual.
+ */
+export function aFormatoWhatsapp(texto: string): string {
+  let s = texto.replace(/\r\n/g, "\n");
+  s = s.replace(/\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)/g, "$1 $2");
+  s = s.replace(/^#{1,6}\s+/gm, "");
+  s = s.replace(/\*\*([^*\n]+)\*\*/g, "*$1*");
+  return s;
 }

@@ -11,7 +11,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { formatearPrecio } from "@/lib/cruce-demanda";
 import { resumenActivo, lugarActivo, ETIQUETA_MODALIDAD, type FichaActivoAsistente } from "./conocimiento";
 import { disponibilidadDeVisita, type AccionMotor, type DecisionMotor, type EstadoConversacion, type PuertoMotor } from "./motor";
-import { esAgradecimiento, RESPUESTA_AGRADECIMIENTO, sinAfirmacionDeVisita } from "./salida-grok";
+import { aFormatoWhatsapp, esAgradecimiento, RESPUESTA_AGRADECIMIENTO, sinAfirmacionDeVisita } from "./salida-grok";
 import { leerMensajes } from "./servicio";
 
 export const XAI_ENDPOINT = "https://api.x.ai/v1";
@@ -80,7 +80,7 @@ function fichaParaContexto(f: FichaActivoAsistente): string {
 export function sistemaGrok(nombreAsistente: string): string {
   return `Eres ${nombreAsistente}, asistente de Unihabitat (activos REO, NPL, cesiones de remate en España).
 
-REGLAS: Español, breve (3-4 líneas), cercano. USA herramientas para datos reales. NUNCA inventes. Si no sabes: escalar_pregunta. Visitas: llama solicitar_visita con disponibilidad; NO confirmes fecha. Ofertas: confirma antes de crear_oferta.
+REGLAS: Español, breve (3-4 líneas), cercano. USA herramientas para datos reales. NUNCA inventes. Si no sabes: escalar_pregunta. Visitas: llama solicitar_visita con disponibilidad; NO confirmes fecha. Ofertas: confirma antes de crear_oferta. Formato WhatsApp: *negrita* con un asterisco, sin # ni [texto](url).
 
 NPL=compra crédito hipotecario. CDR=derecho de remate de subasta. REO=compraventa directa.`;
 }
@@ -218,6 +218,7 @@ async function cerrarTurnoGrok(input: {
   const creada = input.acciones.some((a) => a.tipo === "solicitud_visita_creada");
   let respuesta = (input.respuesta ?? "").trim();
   if (respuesta && !creada) respuesta = sinAfirmacionDeVisita(respuesta);
+  if (respuesta) respuesta = aFormatoWhatsapp(respuesta);
 
   return {
     respuesta: respuesta || null,
@@ -237,7 +238,7 @@ export function crearDecisorGrok(
   return async function decidir(conv: EstadoConversacion, texto: string, puerto: PuertoMotor): Promise<ResultadoDecisorGrok> {
     if (esAgradecimiento(texto)) {
       return {
-        respuesta: RESPUESTA_AGRADECIMIENTO,
+        respuesta: aFormatoWhatsapp(RESPUESTA_AGRADECIMIENTO),
         assetId: conv.ultimoAssetId,
         contexto: conv.contexto,
         etiquetas: conv.etiquetas,

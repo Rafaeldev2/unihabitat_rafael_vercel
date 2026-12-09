@@ -21,6 +21,7 @@ El asistente se llama **Rubén** y saluda «Hola, soy Rubén, de Unihabitat». E
 | Cabecera del activo | En el panel, cada conversación muestra arriba el activo actual: referencia, estado, precio y link | Panel del asistente |
 | Visitas | Si el comprador pide visitar, el asistente recoge disponibilidad y deja la solicitud pendiente para el gestor. En modo Grok, si el modelo no llama a `solicitar_visita`, el CRM crea la solicitud con la misma detección del motor de reglas. Si no se crea, se reescribe cualquier frase que diga que la visita quedó registrada, agendada o confirmada | *Solicitudes de visita* |
 | Cierres | «Gracias» o «Perfecto, gracias» reciben un cierre corto, sin repetir datos ni crear acciones | Conversación |
+| Formato WhatsApp | La salida de Grok se guarda y se envía en formato WhatsApp: `*negrita*`, sin encabezados `#` ni enlaces Markdown. El prompt del sistema lo pide así | Mensajes |
 | Ofrecer activo | El gestor puede proponer un activo a un comprador desde el panel; pasa por aprobación antes de enviarse | *Ofertas del gestor* |
 
 Reglas de seguridad comercial:

@@ -1,8 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { construirFicha } from "@/lib/asistente/conocimiento";
-import { crearDecisorGrok } from "@/lib/asistente/llm-grok";
+import { crearDecisorGrok, sistemaGrok } from "@/lib/asistente/llm-grok";
 import { disponibilidadDeVisita } from "@/lib/asistente/motor";
-import { esAgradecimiento, RESPUESTA_AGRADECIMIENTO, sinAfirmacionDeVisita } from "@/lib/asistente/salida-grok";
+import {
+  aFormatoWhatsapp,
+  esAgradecimiento,
+  RESPUESTA_AGRADECIMIENTO,
+  sinAfirmacionDeVisita,
+} from "@/lib/asistente/salida-grok";
 import type { ClienteGrok } from "@/lib/asistente/llm-grok";
 import type { EstadoConversacion, PuertoMotor } from "@/lib/asistente/motor";
 
@@ -173,5 +178,44 @@ describe("Grok: agradecimientos", () => {
     expect(esAgradecimiento("Gracias, ¿cuál es el precio?")).toBe(false);
     expect(esAgradecimiento("Quiero visitar el martes, gracias")).toBe(false);
     expect(esAgradecimiento("No, gracias")).toBe(false);
+  });
+});
+
+describe("Grok: formato WhatsApp", () => {
+  it("convierte negrita, encabezados y enlaces, y deja las listas con guion", () => {
+    const salida = aFormatoWhatsapp(
+      "# Ficha\nEl **precio** es 165.000 €.\nMira [la ficha](https://unihabitat.es/a)\n- martes\n- jueves",
+    );
+    expect(salida).toBe(
+      "Ficha\nEl *precio* es 165.000 €.\nMira la ficha https://unihabitat.es/a\n- martes\n- jueves",
+    );
+    expect(salida).not.toContain("**");
+    expect(salida).not.toMatch(/^#/m);
+  });
+
+  it("el prompt pide formato WhatsApp y sigue siendo compacto", () => {
+    const sistema = sistemaGrok("Rubén");
+    expect(sistema).toMatch(/formato WhatsApp/i);
+    expect(sistema).toContain("*negrita*");
+    expect(sistema.length).toBeLessThan(500);
+  });
+
+  it("formatea la respuesta del modelo antes de devolverla", async () => {
+    const { cliente } = clienteQueAfirma(
+      "**Precio:** 165.000 €\n# Nota\nMira [la ficha](https://unihabitat.es/a)\n- uno",
+    );
+    const puerto: PuertoMotor = {
+      resolverActivo: async () => null,
+      fichaActivo: async () => null,
+      buscarActivos: async () => [],
+      escalarPregunta: async () => ({ id: "q1" }),
+      crearOferta: async () => ({ ok: true, ofertaId: "o1" }),
+    };
+    const decidir = crearDecisorGrok(null, { cliente, modelo: "grok-3-mini-fast" });
+
+    const d = await decidir(conversacion("DEMO-WA-104"), "¿Me lo resumes?", puerto);
+
+    expect(d.respuesta).toBe("*Precio:* 165.000 €\nNota\nMira la ficha https://unihabitat.es/a\n- uno");
+    expect(d.acciones).toEqual([]);
   });
 });
