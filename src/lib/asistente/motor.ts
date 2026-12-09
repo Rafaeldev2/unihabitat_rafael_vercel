@@ -263,8 +263,17 @@ export async function decidirRespuesta(
   }
 }
 
+/**
+ * Solicitud de visita con disponibilidad, la misma detección que usa el
+ * motor de reglas antes de crear la fila.
+ */
+export function disponibilidadDeVisita(texto: string): string | null {
+  if (!detectarTemas(texto).includes("visita")) return null;
+  return extraerDisponibilidad(texto);
+}
+
 /** Extrae texto de disponibilidad del usuario (días, horas, etc.). */
-function extraerDisponibilidad(texto: string): string | null {
+export function extraerDisponibilidad(texto: string): string | null {
   const t = texto.toLowerCase();
   const patrones = [
     /estoy\s+libre\s+(.+?)(?:\.|$)/i,

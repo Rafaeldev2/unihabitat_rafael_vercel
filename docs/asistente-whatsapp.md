@@ -19,7 +19,7 @@ El asistente se llama **Rubén** y saluda «Hola, soy Rubén, de Unihabitat». E
 | Humano al mando | El admin ve las conversaciones, **toma el control** (el asistente se calla) y **aprueba** cualquier mensaje proactivo antes de que salga | Panel y ficha del comprador |
 | Gestor actualiza ficha | Cuando el gestor escribe «el precio es 150.000 €» o similar, el sistema detecta el dato y propone actualizar la ficha del activo | *Propuestas de actualización* |
 | Cabecera del activo | En el panel, cada conversación muestra arriba el activo actual: referencia, estado, precio y link | Panel del asistente |
-| Visitas | Si el comprador pide visitar, el asistente recoge disponibilidad y deja la solicitud pendiente para el gestor | *Solicitudes de visita* |
+| Visitas | Si el comprador pide visitar, el asistente recoge disponibilidad y deja la solicitud pendiente para el gestor. En modo Grok, si el modelo no llama a `solicitar_visita`, el CRM crea la solicitud con la misma detección del motor de reglas. Si no se crea, se reescribe cualquier frase que diga que la visita quedó registrada, agendada o confirmada | *Solicitudes de visita* |
 | Ofrecer activo | El gestor puede proponer un activo a un comprador desde el panel; pasa por aprobación antes de enviarse | *Ofertas del gestor* |
 
 Reglas de seguridad comercial:
@@ -65,6 +65,7 @@ Código:
 | `src/lib/asistente/mcp.ts` | Servidor MCP mínimo (JSON-RPC sobre HTTP) |
 | `src/lib/asistente/llm.ts` | Motor LLM (Anthropic, bucle de herramientas) |
 | `src/lib/asistente/llm-grok.ts` | Motor Grok/xAI (compatible OpenAI, con fallback a reglas) |
+| `src/lib/asistente/salida-grok.ts` | Cierres, filtro de visita no creada y formato WhatsApp de la salida de Grok |
 | `src/lib/asistente/detectar-datos.ts` | Detecta datos nuevos en mensajes del gestor (precio, ocupación…) |
 | `src/lib/asistente/conocimiento-base.ts` | Base de conocimiento editable (tipos de operación, FAQs) |
 | `src/lib/asistente/atender.ts` | Elige motor y avisa al agente externo |

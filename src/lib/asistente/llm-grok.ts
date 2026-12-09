@@ -10,7 +10,8 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { formatearPrecio } from "@/lib/cruce-demanda";
 import { resumenActivo, lugarActivo, ETIQUETA_MODALIDAD, type FichaActivoAsistente } from "./conocimiento";
-import type { AccionMotor, DecisionMotor, EstadoConversacion, PuertoMotor } from "./motor";
+import { disponibilidadDeVisita, type AccionMotor, type DecisionMotor, type EstadoConversacion, type PuertoMotor } from "./motor";
+import { sinAfirmacionDeVisita } from "./salida-grok";
 import { leerMensajes } from "./servicio";
 
 export const XAI_ENDPOINT = "https://api.x.ai/v1";
@@ -181,6 +182,54 @@ export interface ResultadoDecisorGrok extends DecisionMotor {
   modeloUsado?: string;
 }
 
+/**
+ * Si el comprador pidió visita con disponibilidad y Grok no llamó a
+ * solicitar_visita, crea la solicitud con la detección del motor de reglas.
+ * Si no se creó, quita cualquier frase que la dé por registrada.
+ */
+async function cerrarTurnoGrok(input: {
+  texto: string;
+  respuesta: string | null;
+  conv: EstadoConversacion;
+  puerto: PuertoMotor;
+  acciones: AccionMotor[];
+  assetId: string | null;
+  modeloUsado?: string;
+}): Promise<ResultadoDecisorGrok> {
+  let assetId = input.assetId;
+  const yaCreada = input.acciones.some((a) => a.tipo === "solicitud_visita_creada");
+  if (!yaCreada && input.puerto.crearSolicitudVisita) {
+    const disponibilidad = disponibilidadDeVisita(input.texto);
+    if (disponibilidad) {
+      const citado = await input.puerto.resolverActivo(input.texto);
+      const activo = citado ?? (assetId ? await input.puerto.fichaActivo(assetId) : null);
+      if (activo) {
+        const v = await input.puerto.crearSolicitudVisita({
+          conversacion: input.conv,
+          assetId: activo.id,
+          disponibilidad,
+        });
+        input.acciones.push({ tipo: "solicitud_visita_creada", visitaId: v.id, assetId: activo.id });
+        assetId = activo.id;
+      }
+    }
+  }
+
+  const creada = input.acciones.some((a) => a.tipo === "solicitud_visita_creada");
+  let respuesta = (input.respuesta ?? "").trim();
+  if (respuesta && !creada) respuesta = sinAfirmacionDeVisita(respuesta);
+
+  return {
+    respuesta: respuesta || null,
+    assetId,
+    contexto: input.conv.contexto,
+    etiquetas: input.conv.etiquetas,
+    acciones: input.acciones,
+    intencion: "pregunta",
+    modeloUsado: input.modeloUsado,
+  };
+}
+
 export function crearDecisorGrok(
   sb: SupabaseClient | null,
   opciones: { cliente: ClienteGrok; modelo?: string; maxPasos?: number; nombreAsistente?: string },
@@ -236,16 +285,15 @@ export function crearDecisorGrok(
 
       const toolCalls = choice.message.tool_calls ?? [];
       if (!toolCalls.length) {
-        const respuesta = (choice.message.content ?? "").trim();
-        return {
-          respuesta: respuesta || null,
-          assetId,
-          contexto: conv.contexto,
-          etiquetas: conv.etiquetas,
+        return await cerrarTurnoGrok({
+          texto,
+          respuesta: choice.message.content,
+          conv,
+          puerto,
           acciones,
-          intencion: "pregunta",
+          assetId,
           modeloUsado,
-        };
+        });
       }
 
       mensajes.push({ role: "assistant", content: choice.message.content, tool_calls: toolCalls });

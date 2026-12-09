@@ -291,7 +291,7 @@ describe("Grok: herramienta solicitar_visita usa crearSolicitudVisita", () => {
     const { construirFicha } = await import("@/lib/asistente/conocimiento");
     const ficha = construirFicha({ id: "DEMO-WA-104", tip: "Vivienda", pob: "Getafe", prov: "Madrid", precio: 165000, pub: true }, [], "", null);
     
-    let visitaCreada = false;
+    let visitasCreadas = 0;
     let preguntaEscalada = false;
     
     const clienteMock = {
@@ -317,7 +317,7 @@ describe("Grok: herramienta solicitar_visita usa crearSolicitudVisita", () => {
       buscarActivos: async () => [],
       escalarPregunta: async () => { preguntaEscalada = true; return { id: "q1" }; },
       crearOferta: async () => ({ ok: true as const, ofertaId: "o1" }),
-      crearSolicitudVisita: async () => { visitaCreada = true; return { id: "v1" }; },
+      crearSolicitudVisita: async () => { visitasCreadas += 1; return { id: "v1" }; },
     };
     
     const conv = { id: "c", modo: "bot" as const, ultimoAssetId: "DEMO-WA-104", contexto: {}, etiquetas: [], nombreComprador: "Laura", compradorId: "x", telefono: "123" };
@@ -356,7 +356,7 @@ describe("Grok: herramienta solicitar_visita usa crearSolicitudVisita", () => {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const d = await decidir(conv as any, "Quiero visitar, estoy libre martes y jueves", puerto as any);
     
-    expect(visitaCreada).toBe(true);
+    expect(visitasCreadas).toBe(1);
     expect(preguntaEscalada).toBe(false);
     expect(d.acciones.some((a) => a.tipo === "solicitud_visita_creada")).toBe(true);
   });
