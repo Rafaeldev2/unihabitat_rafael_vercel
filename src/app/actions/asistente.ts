@@ -21,11 +21,13 @@ import {
   descartarPropuesta,
   descartarPropuestaActualizacion,
   enviarComoGestor,
+  gestionarSolicitudVisita,
   leerMensajes,
   listarConversaciones,
   listarPreguntas,
   listarPropuestas,
   listarPropuestasActualizacion,
+  listarSolicitudesVisita,
   motorConfigurado,
   proponerOportunidades,
   proponerUpsell,
@@ -37,6 +39,7 @@ import {
   type PropuestaAsistente,
   type ResultadoEntrante,
   type ResultadoPropuestas,
+  type SolicitudVisita,
 } from "@/lib/asistente/servicio";
 import { createServiceClient } from "@/lib/supabase/server";
 import { telefonoWhatsapp, whatsappEnDryRun, whatsappHabilitado } from "@/lib/whatsapp";
@@ -327,7 +330,7 @@ export async function fetchPropuestasActualizacion(
 export async function aplicarPropuestaActualizacionAsistente(
   id: string,
   textoEditado?: string,
-): Promise<ActionResult<{ aplicada: boolean }>> {
+): Promise<ActionResult<{ aplicada: boolean; camposActualizados: string[] }>> {
   try {
     const { session, gestor } = await exigirAdmin();
     const sb = await createServiceClient();
@@ -337,7 +340,7 @@ export async function aplicarPropuestaActualizacionAsistente(
       gestorUserId: session.userId ?? null,
       textoEditado,
     });
-    return { ok: true, aplicada: r.aplicada };
+    return { ok: true, aplicada: r.aplicada, camposActualizados: r.camposActualizados };
   } catch (err) {
     return actionError(err, "No se pudo aplicar la actualización");
   }
@@ -351,6 +354,37 @@ export async function descartarPropuestaActualizacionAsistente(id: string): Prom
     return { ok: true };
   } catch (err) {
     return actionError(err, "No se pudo descartar");
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/*  Solicitudes de visita                                              */
+/* ------------------------------------------------------------------ */
+
+export async function fetchSolicitudesVisita(
+  estado: "pendiente" | "todas" = "pendiente",
+): Promise<ActionResult<{ visitas: SolicitudVisita[] }>> {
+  try {
+    await exigirAdmin();
+    const sb = await createServiceClient();
+    return { ok: true, visitas: await listarSolicitudesVisita(sb, estado) };
+  } catch (err) {
+    return actionError(err, "No se pudieron cargar las solicitudes de visita");
+  }
+}
+
+export async function gestionarVisitaAsistente(
+  id: string,
+  nuevoEstado: SolicitudVisita["estado"],
+  notas?: string,
+): Promise<ActionResult> {
+  try {
+    const { gestor } = await exigirAdmin();
+    const sb = await createServiceClient();
+    await gestionarSolicitudVisita(sb, { id, estado: nuevoEstado, notas, gestor });
+    return { ok: true };
+  } catch (err) {
+    return actionError(err, "No se pudo gestionar la visita");
   }
 }
 

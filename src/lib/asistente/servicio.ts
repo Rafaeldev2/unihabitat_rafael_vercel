@@ -515,6 +515,20 @@ export function puertoSupabase(sb: SupabaseClient): PuertoMotor {
       });
     },
     marcarInteres: ({ compradorId, assetId }) => marcarInteres(sb, compradorId, assetId),
+    crearSolicitudVisita: async ({ conversacion, assetId, disponibilidad }) => {
+      return crearSolicitudVisita(sb, {
+        conversacionId: conversacion.id,
+        compradorId: conversacion.compradorId ?? undefined,
+        assetId,
+        disponibilidad,
+      });
+    },
+    buscarConocimiento: async (clave) => {
+      const { buscarConocimiento, obtenerConocimientoFallback } = await import("./conocimiento-base");
+      const entrada = await buscarConocimiento(sb, clave);
+      if (entrada) return { titulo: entrada.titulo, contenido: entrada.contenido };
+      return obtenerConocimientoFallback(clave);
+    },
   };
 }
 
@@ -1169,7 +1183,7 @@ export async function listarPropuestasActualizacion(
 export async function aplicarPropuestaActualizacion(
   sb: SupabaseClient,
   input: { propuestaId: string; gestor: string; gestorUserId?: string | null; textoEditado?: string | null },
-): Promise<{ aplicada: boolean }> {
+): Promise<{ aplicada: boolean; camposActualizados: string[] }> {
   const { data, error } = await sb
     .from("asistente_propuestas_actualizacion")
     .select("*")
@@ -1181,38 +1195,67 @@ export async function aplicarPropuestaActualizacion(
   if (p.estado !== "pendiente") throw new Error("La propuesta ya fue revisada");
 
   const assetId = texto(p.asset_id);
-  const textoNuevo = (input.textoEditado?.trim() || texto(p.texto_para_ficha)).slice(0, 2000);
-  if (!textoNuevo) throw new Error("No hay texto para añadir a la ficha");
+  const datosDetectados = (p.datos_detectados ?? []) as Array<{ tipo: string; valor: string; valorNumerico?: number }>;
+  const camposActualizados: string[] = [];
+  const textoAdicional: string[] = [];
 
-  const { data: info, error: infoErr } = await sb
-    .from("asset_informacion_adicional")
-    .select("texto")
-    .eq("asset_id", assetId)
-    .maybeSingle();
-  if (infoErr) throw new Error(infoErr.message);
+  for (const dato of datosDetectados) {
+    if (dato.tipo === "precio" && dato.valorNumerico) {
+      await sb.from("assets").update({ precio: dato.valorNumerico, updated_at: new Date().toISOString() }).eq("id", assetId);
+      camposActualizados.push("precio");
+    } else if (dato.tipo === "ocupacion") {
+      const valorLower = dato.valor.toLowerCase();
+      const ocupacion = valorLower.includes("libre") || valorLower.includes("desocupado") || valorLower.includes("vacío") || valorLower.includes("vacio")
+        ? "libre"
+        : valorLower.includes("ocupado") || valorLower.includes("inquilino") || valorLower.includes("habitado")
+          ? "ocupado"
+          : null;
+      if (ocupacion) {
+        await sb.from("propiedades").update({ info_ocupantes: ocupacion, updated_at: new Date().toISOString() }).eq("inmueble_id", assetId);
+        camposActualizados.push("ocupacion");
+      } else {
+        textoAdicional.push(`Ocupación: ${dato.valor}.`);
+      }
+    } else {
+      textoAdicional.push(`${dato.tipo.charAt(0).toUpperCase() + dato.tipo.slice(1)}: ${dato.valor}.`);
+    }
+  }
 
-  const actual = texto((info as { texto?: unknown } | null)?.texto);
-  const nuevo = actual ? `${actual.trimEnd()}\n\n${textoNuevo}` : textoNuevo;
+  const textoNuevo = input.textoEditado?.trim() || textoAdicional.join(" ") || texto(p.texto_para_ficha);
+  if (textoNuevo) {
+    const { data: info, error: infoErr } = await sb
+      .from("asset_informacion_adicional")
+      .select("texto")
+      .eq("asset_id", assetId)
+      .maybeSingle();
+    if (infoErr) throw new Error(infoErr.message);
 
-  const { error: upErr } = await sb.from("asset_informacion_adicional").upsert(
-    {
-      asset_id: assetId,
-      texto: nuevo,
-      updated_at: new Date().toISOString(),
-      updated_by: input.gestorUserId ?? null,
-      updated_by_name: input.gestor,
-      updated_by_role: "admin",
-    },
-    { onConflict: "asset_id" },
-  );
-  if (upErr) throw new Error(upErr.message);
+    const actual = texto((info as { texto?: unknown } | null)?.texto);
+    const nuevo = actual ? `${actual.trimEnd()}\n\n${textoNuevo}` : textoNuevo;
+
+    const { error: upErr } = await sb.from("asset_informacion_adicional").upsert(
+      {
+        asset_id: assetId,
+        texto: nuevo,
+        updated_at: new Date().toISOString(),
+        updated_by: input.gestorUserId ?? null,
+        updated_by_name: input.gestor,
+        updated_by_role: "admin",
+      },
+      { onConflict: "asset_id" },
+    );
+    if (upErr) throw new Error(upErr.message);
+    if (!camposActualizados.includes("informacion_adicional")) {
+      camposActualizados.push("informacion_adicional");
+    }
+  }
 
   await sb
     .from("asistente_propuestas_actualizacion")
     .update({ estado: "aplicada", revisada_por: input.gestor, revisada_at: new Date().toISOString() })
     .eq("id", input.propuestaId);
 
-  return { aplicada: true };
+  return { aplicada: true, camposActualizados };
 }
 
 export async function descartarPropuestaActualizacion(
@@ -1320,131 +1363,10 @@ export async function gestionarSolicitudVisita(
 }
 
 /* ------------------------------------------------------------------ */
-/*  Ofertas propuestas por el gestor                                   */
+/*  Ofertas propuestas por el gestor — ELIMINADO                       */
+/*  La funcionalidad de ofrecer activo a un comprador usa la vía de    */
+/*  propuestas proactivas (proponerOportunidades, aprobarPropuesta).   */
 /* ------------------------------------------------------------------ */
-
-export interface OfertaGestor {
-  id: string;
-  compradorId: string;
-  compradorNombre: string | null;
-  assetId: string;
-  assetReferencia: string | null;
-  mensaje: string;
-  estado: "pendiente" | "aprobada" | "enviada" | "descartada";
-  creadaPor: string;
-  aprobadaPor: string | null;
-  createdAt: string;
-}
-
-export async function crearOfertaGestor(
-  sb: SupabaseClient,
-  input: { compradorId: string; assetId: string; mensaje: string; gestor: string },
-): Promise<{ id: string }> {
-  const { data, error } = await sb
-    .from("asistente_ofertas_gestor")
-    .insert({
-      comprador_id: input.compradorId,
-      asset_id: input.assetId,
-      mensaje: input.mensaje.slice(0, 4000),
-      creada_por: input.gestor,
-    })
-    .select("id")
-    .single();
-  if (error) throw new Error(error.message);
-  return { id: texto((data as { id: string }).id) };
-}
-
-export async function listarOfertasGestor(
-  sb: SupabaseClient,
-  estado: "pendiente" | "todas" = "pendiente",
-): Promise<OfertaGestor[]> {
-  let q = sb
-    .from("asistente_ofertas_gestor")
-    .select("*, assets:asset_id(referencia)")
-    .order("created_at", { ascending: false })
-    .limit(100);
-  if (estado === "pendiente") q = q.eq("estado", "pendiente");
-  const { data, error } = await q;
-  if (error) throw new Error(error.message);
-  const filas = (data ?? []) as Array<Record<string, unknown>>;
-  const nombres = new Map<string, string>();
-  for (const id of new Set(filas.map((f) => texto(f.comprador_id)).filter(Boolean))) {
-    nombres.set(id, (await nombreComprador(sb, id)) ?? id);
-  }
-  return filas.map((f) => ({
-    id: texto(f.id),
-    compradorId: texto(f.comprador_id),
-    compradorNombre: nombres.get(texto(f.comprador_id)) ?? null,
-    assetId: texto(f.asset_id),
-    assetReferencia: (f.assets as { referencia?: string } | null)?.referencia ?? null,
-    mensaje: texto(f.mensaje),
-    estado: texto(f.estado) as OfertaGestor["estado"],
-    creadaPor: texto(f.creada_por),
-    aprobadaPor: texto(f.aprobada_por) || null,
-    createdAt: texto(f.created_at),
-  }));
-}
-
-export async function aprobarOfertaGestor(
-  sb: SupabaseClient,
-  input: { id: string; gestor: string; mensajeEditado?: string },
-): Promise<{ estado: "enviada" | "error"; envio: ResultadoEnvio | null; detalle: string | null }> {
-  const { data, error } = await sb.from("asistente_ofertas_gestor").select("*").eq("id", input.id).maybeSingle();
-  if (error) throw new Error(error.message);
-  if (!data) throw new Error("Oferta no encontrada");
-  const o = data as Record<string, unknown>;
-  if (o.estado !== "pendiente") throw new Error("La oferta ya fue revisada");
-
-  const compradorId = texto(o.comprador_id);
-  const assetId = texto(o.asset_id);
-  const comprador = await sb.from("compradores").select("tel, acepta_whatsapp").eq("id", compradorId).maybeSingle();
-  if (!comprador.data) throw new Error("Comprador no encontrado");
-  const c = comprador.data as { tel?: string; acepta_whatsapp?: boolean };
-  if (!c.acepta_whatsapp) throw new Error("El comprador no acepta WhatsApp");
-  const tel = telefonoWhatsapp(c.tel ?? "");
-  if (!tel) throw new Error("El comprador no tiene un teléfono válido");
-
-  const { estado: convBase } = await obtenerConversacion(sb, tel, { canal: canalProactivoPorDefecto(), compradorId });
-  const conv: EstadoConversacion = { ...convBase, contexto: { ...convBase.contexto, canal: canalProactivoPorDefecto() } };
-  const mensaje = (input.mensajeEditado?.trim() || texto(o.mensaje)).slice(0, 4000);
-
-  const envio = await proveedorPara(canalDe(conv)).enviarTexto(tel, mensaje);
-  const guardado = await guardarMensaje(sb, {
-    conversacion: conv,
-    direccion: "saliente",
-    autor: "asistente",
-    canal: canalDe(conv),
-    estado: envio.estado,
-    cuerpo: mensaje,
-    assetId,
-    wamid: envio.wamid,
-    meta: { ofertaGestorId: input.id, aprobadaPor: input.gestor },
-  });
-
-  if (envio.estado === "error") {
-    await sb.from("asistente_ofertas_gestor").update({ estado: "error" }).eq("id", input.id);
-    return { estado: "error", envio, detalle: envio.detalle };
-  }
-
-  await sb.from("asistente_ofertas_gestor").update({
-    estado: "enviada",
-    aprobada_por: input.gestor,
-    aprobada_at: new Date().toISOString(),
-    mensaje,
-    mensaje_id: guardado?.id ?? null,
-  }).eq("id", input.id);
-
-  return { estado: "enviada", envio, detalle: null };
-}
-
-export async function descartarOfertaGestor(sb: SupabaseClient, id: string, gestor: string): Promise<void> {
-  const { error } = await sb
-    .from("asistente_ofertas_gestor")
-    .update({ estado: "descartada", aprobada_por: gestor, aprobada_at: new Date().toISOString() })
-    .eq("id", id)
-    .eq("estado", "pendiente");
-  if (error) throw new Error(error.message);
-}
 
 /* ------------------------------------------------------------------ */
 /*  Listados para el admin y el agente                                 */

@@ -218,6 +218,11 @@ comment on table public.asistente_solicitudes_visita is
 
 -- ============================================================
 -- Propuestas de oferta desde el panel (gestor → comprador)
+-- NOTA: Esta tabla NO se usa actualmente. La funcionalidad de
+-- ofrecer activo a un comprador usa la vía existente de propuestas
+-- proactivas (asistente_propuestas + proponerOportunidades).
+-- Se deja la tabla por si se aplicó la migración, pero el código
+-- que la usaba ha sido eliminado.
 -- ============================================================
 
 create table if not exists public.asistente_ofertas_gestor (

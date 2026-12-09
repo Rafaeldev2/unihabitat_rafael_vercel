@@ -166,4 +166,66 @@ describe("motor: pregunta general sobre tipos de operación", () => {
     const d = await decidirRespuesta(conv as any, "¿Qué es una cesión de remate?", puerto as any);
     expect(d.respuesta).toMatch(/subasta judicial/i);
   });
+
+  it("buscarConocimiento del puerto tiene prioridad sobre fallback", async () => {
+    const { decidirRespuesta } = await import("@/lib/asistente/motor");
+    const puerto = {
+      resolverActivo: async () => null,
+      fichaActivo: async () => null,
+      buscarActivos: async () => [],
+      escalarPregunta: async () => ({ id: "q1" }),
+      crearOferta: async () => ({ ok: true as const, ofertaId: "o1" }),
+      buscarConocimiento: async (clave: string) => {
+        if (clave === "npl") return { titulo: "NPL custom", contenido: "Este es un texto personalizado de la tabla." };
+        return null;
+      },
+    };
+    const conv = { id: "c", modo: "bot" as const, ultimoAssetId: null, contexto: {}, etiquetas: [], nombreComprador: "Laura", compradorId: "x", telefono: "123" };
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const d = await decidirRespuesta(conv as any, "¿Qué es un NPL?", puerto as any);
+    expect(d.respuesta).toContain("texto personalizado de la tabla");
+  });
+});
+
+describe("motor: solicitud de visita con disponibilidad", () => {
+  it("crea solicitud de visita cuando hay activo y disponibilidad", async () => {
+    const { decidirRespuesta } = await import("@/lib/asistente/motor");
+    const { construirFicha } = await import("@/lib/asistente/conocimiento");
+    const ficha = construirFicha({ id: "DEMO-WA-104", tip: "Vivienda", pob: "Getafe", prov: "Madrid", precio: 165000, pub: true }, [], "", null);
+    let visitaCreada = false;
+    const puerto = {
+      resolverActivo: async () => ficha,
+      fichaActivo: async () => ficha,
+      buscarActivos: async () => [],
+      escalarPregunta: async () => ({ id: "q1" }),
+      crearOferta: async () => ({ ok: true as const, ofertaId: "o1" }),
+      crearSolicitudVisita: async () => { visitaCreada = true; return { id: "v1" }; },
+    };
+    const conv = { id: "c", modo: "bot" as const, ultimoAssetId: "DEMO-WA-104", contexto: {}, etiquetas: [], nombreComprador: "Laura", compradorId: "x", telefono: "123" };
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const d = await decidirRespuesta(conv as any, "Quiero visitar el DEMO-WA-104, estoy libre martes y jueves por la tarde", puerto as any);
+    expect(visitaCreada).toBe(true);
+    expect(d.respuesta).toContain("apunto tu disponibilidad");
+    expect(d.respuesta).toContain("DEMO-WA-104");
+    expect(d.acciones.some((a) => a.tipo === "solicitud_visita_creada")).toBe(true);
+  });
+
+  it("no crea visita si no hay disponibilidad explícita", async () => {
+    const { decidirRespuesta } = await import("@/lib/asistente/motor");
+    const { construirFicha } = await import("@/lib/asistente/conocimiento");
+    const ficha = construirFicha({ id: "DEMO-WA-104", tip: "Vivienda", pob: "Getafe", prov: "Madrid", precio: 165000, pub: true }, [], "", null);
+    let visitaCreada = false;
+    const puerto = {
+      resolverActivo: async () => ficha,
+      fichaActivo: async () => ficha,
+      buscarActivos: async () => [],
+      escalarPregunta: async () => ({ id: "q1" }),
+      crearOferta: async () => ({ ok: true as const, ofertaId: "o1" }),
+      crearSolicitudVisita: async () => { visitaCreada = true; return { id: "v1" }; },
+    };
+    const conv = { id: "c", modo: "bot" as const, ultimoAssetId: "DEMO-WA-104", contexto: {}, etiquetas: [], nombreComprador: "Laura", compradorId: "x", telefono: "123" };
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const d = await decidirRespuesta(conv as any, "¿Se puede visitar?", puerto as any);
+    expect(visitaCreada).toBe(false);
+  });
 });

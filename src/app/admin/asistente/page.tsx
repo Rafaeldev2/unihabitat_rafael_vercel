@@ -2,27 +2,32 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { Bot, CheckCircle, Loader2, MessageCircle, RotateCcw, Send, Sparkles, Trash2, Zap } from "lucide-react";
+import { Bot, Calendar, CheckCircle, FileEdit, Loader2, MessageCircle, RotateCcw, Send, Sparkles, Trash2, X, Zap } from "lucide-react";
 import {
+  aplicarPropuestaActualizacionAsistente,
   aprobarPropuestaAsistente,
   descartarPreguntaAsistente,
+  descartarPropuestaActualizacionAsistente,
   descartarPropuestaAsistente,
   fetchConversaciones,
   fetchEstadoAsistente,
   fetchPreguntasAsistente,
+  fetchPropuestasActualizacion,
   fetchPropuestasAsistente,
+  fetchSolicitudesVisita,
   generarOportunidadesAsistente,
   generarUpsellAsistente,
+  gestionarVisitaAsistente,
   reiniciarDemoAsistente,
   responderPreguntaAsistente,
   type EstadoAsistente,
 } from "@/app/actions/asistente";
 import { ConversacionWhatsapp, hora } from "@/components/asistente/ConversacionWhatsapp";
 import { raiseActionError } from "@/lib/action-result";
-import type { ConversacionResumen, PreguntaAsistente, PropuestaAsistente } from "@/lib/asistente/servicio";
+import type { ConversacionResumen, PreguntaAsistente, PropuestaActualizacion, PropuestaAsistente, SolicitudVisita } from "@/lib/asistente/servicio";
 import { toast } from "@/lib/toast";
 
-type Pestana = "preguntas" | "propuestas" | "conversaciones";
+type Pestana = "preguntas" | "propuestas" | "actualizaciones" | "visitas" | "conversaciones";
 
 function Pill({ ok, label }: { ok: boolean; label: string }) {
   return (
@@ -35,26 +40,32 @@ export default function AsistentePage() {
   const [pestana, setPestana] = useState<Pestana>("preguntas");
   const [preguntas, setPreguntas] = useState<PreguntaAsistente[]>([]);
   const [propuestas, setPropuestas] = useState<PropuestaAsistente[]>([]);
+  const [actualizaciones, setActualizaciones] = useState<PropuestaActualizacion[]>([]);
+  const [visitas, setVisitas] = useState<SolicitudVisita[]>([]);
   const [conversaciones, setConversaciones] = useState<ConversacionResumen[]>([]);
   const [seleccion, setSeleccion] = useState<string | null>(null);
   const [assetId, setAssetId] = useState("DEMO-WA-104");
   const [ocupado, setOcupado] = useState<string | null>(null);
 
   const cargar = useCallback(async () => {
-    const [e, p, pr, c] = await Promise.all([
+    const [e, p, pr, act, vis, c] = await Promise.all([
       fetchEstadoAsistente(),
       fetchPreguntasAsistente("pendiente"),
       fetchPropuestasAsistente("pendiente"),
+      fetchPropuestasActualizacion("pendiente"),
+      fetchSolicitudesVisita("pendiente"),
       fetchConversaciones(),
     ]);
     if (e.ok) setEstado(e.estado);
     if (p.ok) setPreguntas(p.preguntas);
     if (pr.ok) setPropuestas(pr.propuestas);
+    if (act.ok) setActualizaciones(act.propuestas);
+    if (vis.ok) setVisitas(vis.visitas);
     if (c.ok) {
       setConversaciones(c.conversaciones);
       setSeleccion((prev) => prev ?? c.conversaciones[0]?.id ?? null);
     }
-    const fallo = [e, p, pr, c].find((r) => !r.ok);
+    const fallo = [e, p, pr, act, vis, c].find((r) => !r.ok);
     if (fallo && !fallo.ok) toast.error("No se pudo cargar el asistente", { description: fallo.error });
   }, []);
 
@@ -145,17 +156,19 @@ export default function AsistentePage() {
           </div>
         </div>
 
-        <div className="flex gap-1 border-b border-border">
+        <div className="flex gap-1 border-b border-border overflow-x-auto">
           {([
-            ["preguntas", `Preguntas pendientes (${preguntas.length})`],
-            ["propuestas", `Mensajes por aprobar (${propuestas.length})`],
+            ["preguntas", `Preguntas (${preguntas.length})`],
+            ["propuestas", `Mensajes (${propuestas.length})`],
+            ["actualizaciones", `Actualizar ficha (${actualizaciones.length})`],
+            ["visitas", `Visitas (${visitas.length})`],
             ["conversaciones", `Conversaciones (${conversaciones.length})`],
           ] as Array<[Pestana, string]>).map(([id, label]) => (
             <button
               key={id}
               type="button"
               onClick={() => setPestana(id)}
-              className={`-mb-px border-b-2 px-4 py-2 text-sm font-medium ${pestana === id ? "border-gold text-navy" : "border-transparent text-muted hover:text-navy"}`}
+              className={`-mb-px whitespace-nowrap border-b-2 px-4 py-2 text-sm font-medium ${pestana === id ? "border-gold text-navy" : "border-transparent text-muted hover:text-navy"}`}
             >
               {label}
             </button>
@@ -176,6 +189,24 @@ export default function AsistentePage() {
             {propuestas.length === 0 ? <p className="text-sm text-muted">No hay mensajes esperando aprobación.</p> : null}
             {propuestas.map((p) => (
               <PropuestaCard key={p.id} p={p} onHecho={cargar} />
+            ))}
+          </div>
+        ) : null}
+
+        {pestana === "actualizaciones" ? (
+          <div className="flex flex-col gap-3" data-testid="actualizaciones-pendientes">
+            {actualizaciones.length === 0 ? <p className="text-sm text-muted">No hay propuestas de actualización pendientes.</p> : null}
+            {actualizaciones.map((a) => (
+              <ActualizacionCard key={a.id} p={a} onHecho={cargar} />
+            ))}
+          </div>
+        ) : null}
+
+        {pestana === "visitas" ? (
+          <div className="flex flex-col gap-3" data-testid="visitas-pendientes">
+            {visitas.length === 0 ? <p className="text-sm text-muted">No hay solicitudes de visita pendientes.</p> : null}
+            {visitas.map((v) => (
+              <VisitaCard key={v.id} v={v} onHecho={cargar} />
             ))}
           </div>
         ) : null}
@@ -314,6 +345,118 @@ function PropuestaCard({ p, onHecho }: { p: PropuestaAsistente; onHecho: () => P
         <button type="button" onClick={() => void descartar()} className="flex items-center gap-1 rounded-md border border-border px-3 py-1.5 text-xs text-muted hover:bg-cream"><Trash2 size={12} /> Descartar</button>
         <button type="button" onClick={() => void aprobar()} disabled={enviando || !mensaje.trim()} className="flex items-center gap-1 rounded-md bg-green px-3.5 py-1.5 text-xs font-medium text-white hover:opacity-90 disabled:opacity-50">
           {enviando ? <Loader2 size={12} className="animate-spin" /> : <CheckCircle size={12} />} Aprobar y enviar
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function ActualizacionCard({ p, onHecho }: { p: PropuestaActualizacion; onHecho: () => Promise<void> }) {
+  const [enviando, setEnviando] = useState(false);
+
+  async function aplicar() {
+    setEnviando(true);
+    try {
+      const r = await aplicarPropuestaActualizacionAsistente(p.id);
+      raiseActionError(r);
+      const campos = r.camposActualizados.join(", ");
+      toast.success("Actualización aplicada", { description: campos ? `Campos: ${campos}` : undefined });
+      await onHecho();
+    } catch (err) {
+      toast.error("No se pudo aplicar", { description: err instanceof Error ? err.message : String(err) });
+    } finally {
+      setEnviando(false);
+    }
+  }
+
+  async function descartar() {
+    const r = await descartarPropuestaActualizacionAsistente(p.id);
+    if (!r.ok) toast.error(r.error);
+    await onHecho();
+  }
+
+  return (
+    <div className="rounded-lg border border-border bg-white p-4 shadow-sm" data-testid="actualizacion">
+      <div className="mb-1 flex flex-wrap items-center gap-2 text-xs text-muted">
+        <span className="rounded bg-blue-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-blue-700">
+          <FileEdit size={10} className="mr-1 inline" />Actualizar ficha
+        </span>
+        <Link href={`/admin/assets/${encodeURIComponent(p.assetId)}`} className="rounded bg-cream px-1.5 py-0.5 font-semibold text-navy hover:underline">
+          {p.assetReferencia ?? p.assetId}
+        </Link>
+        <span>por {p.gestor}</span>
+        <span>{hora(p.createdAt)}</span>
+      </div>
+      <p className="mb-2 text-sm text-text">«{p.textoOriginal}»</p>
+      <div className="mb-3 rounded bg-cream p-2">
+        <p className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-muted">Datos detectados</p>
+        <ul className="text-sm">
+          {p.datosDetectados.map((d, i) => (
+            <li key={i} className="flex items-center gap-2">
+              <span className="font-medium text-navy">{d.tipo}:</span>
+              <span>{d.valor}</span>
+              {d.valorNumerico ? <span className="text-xs text-muted">({d.valorNumerico.toLocaleString("es-ES")})</span> : null}
+            </li>
+          ))}
+        </ul>
+      </div>
+      <div className="flex justify-end gap-2">
+        <button type="button" onClick={() => void descartar()} className="flex items-center gap-1 rounded-md border border-border px-3 py-1.5 text-xs text-muted hover:bg-cream">
+          <Trash2 size={12} /> Descartar
+        </button>
+        <button type="button" onClick={() => void aplicar()} disabled={enviando} className="flex items-center gap-1 rounded-md bg-green px-3.5 py-1.5 text-xs font-medium text-white hover:opacity-90 disabled:opacity-50">
+          {enviando ? <Loader2 size={12} className="animate-spin" /> : <CheckCircle size={12} />} Aplicar
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function VisitaCard({ v, onHecho }: { v: SolicitudVisita; onHecho: () => Promise<void> }) {
+  const [enviando, setEnviando] = useState(false);
+
+  async function gestionar(nuevoEstado: SolicitudVisita["estado"]) {
+    setEnviando(true);
+    try {
+      const r = await gestionarVisitaAsistente(v.id, nuevoEstado);
+      raiseActionError(r);
+      toast.success(nuevoEstado === "confirmada" ? "Visita confirmada" : "Visita cancelada");
+      await onHecho();
+    } catch (err) {
+      toast.error("No se pudo gestionar", { description: err instanceof Error ? err.message : String(err) });
+    } finally {
+      setEnviando(false);
+    }
+  }
+
+  return (
+    <div className="rounded-lg border border-border bg-white p-4 shadow-sm" data-testid="visita">
+      <div className="mb-1 flex flex-wrap items-center gap-2 text-xs text-muted">
+        <span className="rounded bg-purple-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-purple-700">
+          <Calendar size={10} className="mr-1 inline" />Visita
+        </span>
+        {v.compradorId ? (
+          <Link href={`/admin/compradores/${encodeURIComponent(v.compradorId)}`} className="font-semibold text-navy hover:underline">
+            {v.compradorNombre ?? v.compradorId}
+          </Link>
+        ) : (
+          <span className="font-semibold text-navy">Contacto sin ficha</span>
+        )}
+        <Link href={`/admin/assets/${encodeURIComponent(v.assetId)}`} className="rounded bg-cream px-1.5 py-0.5 text-navy hover:underline">
+          {v.assetReferencia ?? v.assetId}
+        </Link>
+        <span>{hora(v.createdAt)}</span>
+      </div>
+      <div className="mb-3 rounded bg-cream p-2">
+        <p className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-muted">Disponibilidad</p>
+        <p className="text-sm">{v.disponibilidad}</p>
+      </div>
+      <div className="flex justify-end gap-2">
+        <button type="button" onClick={() => void gestionar("cancelada")} disabled={enviando} className="flex items-center gap-1 rounded-md border border-border px-3 py-1.5 text-xs text-muted hover:bg-cream">
+          <X size={12} /> Cancelar
+        </button>
+        <button type="button" onClick={() => void gestionar("confirmada")} disabled={enviando} className="flex items-center gap-1 rounded-md bg-green px-3.5 py-1.5 text-xs font-medium text-white hover:opacity-90 disabled:opacity-50">
+          {enviando ? <Loader2 size={12} className="animate-spin" /> : <CheckCircle size={12} />} Confirmar
         </button>
       </div>
     </div>

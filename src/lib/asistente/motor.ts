@@ -43,7 +43,8 @@ export type AccionMotor =
   | { tipo: "oferta_creada"; ofertaId: string; assetId: string; importe: number }
   | { tipo: "oferta_pendiente_confirmacion"; assetId: string; importe: number }
   | { tipo: "aviso_gestor"; motivo: string }
-  | { tipo: "interes_registrado"; assetId: string };
+  | { tipo: "interes_registrado"; assetId: string }
+  | { tipo: "solicitud_visita_creada"; visitaId: string; assetId: string };
 
 export interface PuertoMotor {
   /** Activo citado en el texto (referencia, id o enlace). */
@@ -62,6 +63,14 @@ export interface PuertoMotor {
     textoOriginal: string;
   }): Promise<{ ok: true; ofertaId: string } | { ok: false; error: string }>;
   marcarInteres?(input: { compradorId: string; assetId: string }): Promise<void>;
+  /** Crea una solicitud de visita pendiente para el gestor. */
+  crearSolicitudVisita?(input: {
+    conversacion: EstadoConversacion;
+    assetId: string;
+    disponibilidad: string;
+  }): Promise<{ id: string }>;
+  /** Busca una entrada de conocimiento por clave (desde la tabla, con fallback). */
+  buscarConocimiento?(clave: string): Promise<{ titulo: string; contenido: string } | null>;
 }
 
 export interface DecisionMotor {
@@ -198,10 +207,29 @@ export async function decidirRespuesta(
         const t = fold(texto);
         const general = /\b(QUE (ES|SON|SIGNIFICA)|EXPLICA|EXPLICAME|EN QUE CONSISTE)\b/.test(t);
         const clave = /\bNPL\b/.test(t) ? "npl" : /\b(CDR|CESION DE REMATE)\b/.test(t) ? "cdr" : /\bREO\b/.test(t) ? "reo" : null;
-        const conocimiento = general && clave ? obtenerConocimientoFallback(clave) : null;
-        if (conocimiento) return fin(`${conocimiento.contenido}\n\n¿Quieres que te cuente algún activo de este tipo?`);
+        if (general && clave) {
+          const conocimiento = puerto.buscarConocimiento
+            ? await puerto.buscarConocimiento(clave)
+            : obtenerConocimientoFallback(clave);
+          if (conocimiento) return fin(`${conocimiento.contenido}\n\n¿Quieres que te cuente algún activo de este tipo?`);
+        }
       }
       const temas = intencion.tipo === "pregunta" ? intencion.temas : detectarTemas(texto);
+
+      // Detectar solicitud de visita con disponibilidad
+      if (temas.includes("visita") && activo && puerto.crearSolicitudVisita) {
+        const disponibilidad = extraerDisponibilidad(texto);
+        if (disponibilidad) {
+          const v = await puerto.crearSolicitudVisita({
+            conversacion: conv,
+            assetId: activo.id,
+            disponibilidad,
+          });
+          acciones.push({ tipo: "solicitud_visita_creada", visitaId: v.id, assetId: activo.id });
+          return fin(`Perfecto, apunto tu disponibilidad: ${disponibilidad}. Un gestor de Unihabitat te confirma la visita a la Ref. ${activo.referencia} lo antes posible.`);
+        }
+      }
+
       if (!activo) {
         if (!temas.length) {
           const q = await puerto.escalarPregunta({ conversacion: conv, assetId: null, pregunta: texto.trim() });
@@ -225,4 +253,26 @@ export async function decidirRespuesta(
       return fin(`${cabecera}${partes.join("\n")}`);
     }
   }
+}
+
+/** Extrae texto de disponibilidad del usuario (días, horas, etc.). */
+function extraerDisponibilidad(texto: string): string | null {
+  const t = texto.toLowerCase();
+  const patrones = [
+    /estoy\s+libre\s+(.+?)(?:\.|$)/i,
+    /puedo\s+(?:el|los|la|las)?\s*(.+?)(?:\.|$)/i,
+    /(?:lunes|martes|mi[eé]rcoles|jueves|viernes|s[aá]bado|domingo)[\s,yeo]+(?:lunes|martes|mi[eé]rcoles|jueves|viernes|s[aá]bado|domingo|por la ma[nñ]ana|por la tarde|por la noche|a partir de|antes de|despu[eé]s de|de \d|a las \d|\d{1,2}[:.h]\d{0,2})*/i,
+    /(?:ma[nñ]ana|tarde|noche)s?\s+(?:de\s+)?(?:lunes|martes|mi[eé]rcoles|jueves|viernes|s[aá]bado|domingo|cualquier d[ií]a|todos los d[ií]as)/i,
+    /cualquier\s+(?:d[ií]a|momento|hora)/i,
+    /(?:a\s+partir\s+de\s+las?\s+)?\d{1,2}[:.h]?\d{0,2}\s*(?:de la ma[nñ]ana|de la tarde)?/i,
+  ];
+  for (const p of patrones) {
+    const m = p.exec(t);
+    if (m) return m[0].trim();
+  }
+  if (/\b(lunes|martes|mi[eé]rcoles|jueves|viernes|s[aá]bado|domingo|ma[nñ]ana|tarde)\b/.test(t)) {
+    const frases = t.split(/[,.;]+/).filter((f) => /\b(lunes|martes|mi[eé]rcoles|jueves|viernes|s[aá]bado|domingo|ma[nñ]ana|tarde|libre|puedo|estoy)\b/.test(f));
+    if (frases.length) return frases.join(", ").trim();
+  }
+  return null;
 }
