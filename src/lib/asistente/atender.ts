@@ -62,7 +62,17 @@ export async function atenderMensaje(
   sb: SupabaseClient,
   telefono: string,
   texto: string,
-  opciones: { canal: CanalAsistente; wamid?: string | null; tipo?: string; raw?: unknown; compradorId?: string | null },
+  opciones: {
+    canal: CanalAsistente;
+    wamid?: string | null;
+    tipo?: string;
+    raw?: unknown;
+    compradorId?: string | null;
+    mediaId?: string | null;
+    ocurridoEn?: string | null;
+    nombrePerfil?: string | null;
+    requiereGestor?: boolean;
+  },
 ): Promise<ResultadoEntrante> {
   const motor = motorConfigurado();
   const decisorLlm = await obtenerDecisor(sb, motor);

@@ -149,6 +149,7 @@ export interface ConversacionDetalle {
   ultimoAssetId: string | null;
   etiquetas: string[];
   mensajes: MensajeAsistente[];
+  nombrePerfil: string | null;
 }
 
 async function detalle(sb: Awaited<ReturnType<typeof createServiceClient>>, id: string): Promise<ConversacionDetalle | null> {
@@ -163,6 +164,7 @@ async function detalle(sb: Awaited<ReturnType<typeof createServiceClient>>, id: 
     ultimoAssetId: conv.ultimoAssetId,
     etiquetas: conv.etiquetas,
     mensajes: await leerMensajes(sb, conv.id, 500),
+    nombrePerfil: typeof conv.contexto.nombrePerfil === "string" ? conv.contexto.nombrePerfil : null,
   };
 }
 

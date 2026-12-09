@@ -9,6 +9,21 @@
 
 import { resumenOportunidadesWhatsapp } from "@/lib/aviso-comprador";
 
+export {
+  acuseMedia,
+  clasificarWebhookWhatsapp,
+  cuerpoAlmacenado,
+  etiquetaMedia,
+  extraerMensajesWhatsapp,
+  timestampMetaAIso,
+} from "@/lib/whatsapp-eventos";
+export type {
+  EcoGestorWhatsapp,
+  EstadoEntregaWhatsapp,
+  EventosWebhookWhatsapp,
+  MensajeWhatsappEntrante,
+} from "@/lib/whatsapp-eventos";
+
 /**
  * Versión vigente de Graph API (Meta, 4 nov 2026).
  * Una sola constante para envíos, acuses de lectura y el webhook.
@@ -37,13 +52,6 @@ export interface OportunidadWhatsapp {
 }
 
 export type ResultadoWhatsapp = "enviado" | "omitido" | "error";
-
-export interface MensajeWhatsappEntrante {
-  telefono: string;
-  wamid: string;
-  cuerpo: string;
-  tipo: string;
-}
 
 type FetchLike = (input: string, init?: { method?: string; headers?: Record<string, string>; body?: string }) => Promise<{ ok: boolean; status: number; text: () => Promise<string> }>;
 
@@ -75,6 +83,18 @@ export function telefonoWhatsapp(raw: string | null | undefined): string | null 
   return digits;
 }
 
+/**
+ * Destino de un envío: teléfono internacional o, si Meta no manda `from`
+ * (usuario con username), el `wa_id` / `user_id` tal cual.
+ */
+export function destinoWhatsapp(raw: string | null | undefined): string | null {
+  const tel = telefonoWhatsapp(raw);
+  if (tel) return tel;
+  const id = (raw ?? "").trim();
+  if (id.length >= 6 && id.length <= 128 && !/\s/.test(id)) return id;
+  return null;
+}
+
 export function telefonosEquivalentes(a: string | null | undefined, b: string | null | undefined): boolean {
   const left = telefonoWhatsapp(a);
   const right = telefonoWhatsapp(b);
@@ -92,61 +112,6 @@ export function verificarWebhookWhatsapp(
   if (!query.token || query.token !== esperado) return { ok: false };
   if (!query.challenge) return { ok: false };
   return { ok: true, challenge: query.challenge };
-}
-
-function texto(value: unknown): string {
-  return typeof value === "string" ? value : "";
-}
-
-function cuerpoMensaje(mensaje: Record<string, unknown>): string {
-  const tipo = texto(mensaje.type);
-  if (tipo === "text") {
-    const text = mensaje.text;
-    if (text && typeof text === "object" && "body" in text) {
-      return texto((text as { body?: unknown }).body);
-    }
-  }
-  if (tipo === "button") {
-    const button = mensaje.button;
-    if (button && typeof button === "object" && "text" in button) {
-      return texto((button as { text?: unknown }).text);
-    }
-  }
-  return tipo ? `[${tipo}]` : "";
-}
-
-/** Mensajes entrantes del POST de Meta. Ignora estados de entrega. */
-export function extraerMensajesWhatsapp(payload: unknown): MensajeWhatsappEntrante[] {
-  if (!payload || typeof payload !== "object") return [];
-  const entry = (payload as { entry?: unknown }).entry;
-  if (!Array.isArray(entry)) return [];
-  const mensajes: MensajeWhatsappEntrante[] = [];
-  for (const item of entry) {
-    if (!item || typeof item !== "object") continue;
-    const changes = (item as { changes?: unknown }).changes;
-    if (!Array.isArray(changes)) continue;
-    for (const change of changes) {
-      if (!change || typeof change !== "object") continue;
-      const value = (change as { value?: unknown }).value;
-      if (!value || typeof value !== "object") continue;
-      const lista = (value as { messages?: unknown }).messages;
-      if (!Array.isArray(lista)) continue;
-      for (const mensaje of lista) {
-        if (!mensaje || typeof mensaje !== "object") continue;
-        const row = mensaje as Record<string, unknown>;
-        const telefono = texto(row.from);
-        const wamid = texto(row.id);
-        if (!telefono || !wamid) continue;
-        mensajes.push({
-          telefono,
-          wamid,
-          cuerpo: cuerpoMensaje(row),
-          tipo: texto(row.type) || "desconocido",
-        });
-      }
-    }
-  }
-  return mensajes;
 }
 
 export function payloadPlantillaOportunidades(input: {

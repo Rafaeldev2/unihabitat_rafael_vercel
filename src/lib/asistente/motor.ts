@@ -24,6 +24,8 @@ export interface ContextoConversacion {
   /** Último activo ocupado por el que preguntó (origen del upsell). */
   activoOcupadoId?: string | null;
   canal?: "whatsapp" | "simulador";
+  /** Nombre de perfil que manda Meta en el webhook. */
+  nombrePerfil?: string | null;
   [key: string]: unknown;
 }
 

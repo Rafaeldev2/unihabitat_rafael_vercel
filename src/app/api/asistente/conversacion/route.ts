@@ -81,6 +81,7 @@ export async function GET(request: NextRequest) {
         ultimoAssetId: conv.ultimoAssetId,
         etiquetas: conv.etiquetas,
         mensajes,
+        nombrePerfil: typeof conv.contexto.nombrePerfil === "string" ? conv.contexto.nombrePerfil : null,
       },
       infoActivo,
     });

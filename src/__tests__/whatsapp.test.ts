@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import {
+  destinoWhatsapp,
   enviarWhatsappOportunidades,
   extraerMensajesWhatsapp,
   telefonoWhatsapp,
@@ -59,7 +60,18 @@ describe("adaptador de WhatsApp", () => {
       wamid: "wamid.1",
       cuerpo: "Me interesa",
       tipo: "text",
+      mediaId: null,
+      timestamp: null,
+      nombrePerfil: null,
+      phoneNumberId: null,
+      requiereGestor: false,
     }]);
+  });
+
+  it("conserva un user id cuando no hay teléfono", () => {
+    expect(destinoWhatsapp("34600111222")).toBe("34600111222");
+    expect(destinoWhatsapp("US.abc123xyz")).toBe("US.abc123xyz");
+    expect(destinoWhatsapp("12")).toBeNull();
   });
 
   it("en dry-run no llama a la API y desactivado no envía", async () => {

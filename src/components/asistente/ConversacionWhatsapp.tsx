@@ -234,7 +234,7 @@ export function ConversacionWhatsapp({
       {activo ? <CabeceraActivo activo={activo} /> : null}
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-white px-4 py-3">
         <div className="text-sm">
-          <span className="font-semibold text-navy">{conv.compradorNombre ?? "Contacto sin ficha"}</span>
+          <span className="font-semibold text-navy">{conv.compradorNombre ?? conv.nombrePerfil ?? "Contacto sin ficha"}</span>
           <span className="ml-2 text-muted">+{conv.telefono}</span>
           {conv.etiquetas.includes("interes_ocupado") ? (
             <span className="ml-2 rounded bg-gold/15 px-1.5 py-0.5 text-[10px] font-medium text-gold">Preguntó por ocupado → upsell</span>

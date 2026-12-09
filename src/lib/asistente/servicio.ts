@@ -20,7 +20,7 @@ import {
   listarEncajeActivo,
   listDemandasComprador,
 } from "@/lib/cruce-demanda-run";
-import { telefonoWhatsapp, telefonosEquivalentes } from "@/lib/whatsapp";
+import { acuseMedia, destinoWhatsapp, etiquetaMedia, telefonoWhatsapp, telefonosEquivalentes } from "@/lib/whatsapp";
 import {
   anadirRespuestaAprendida,
   bloqueRespuestaAprendida,
@@ -75,7 +75,7 @@ function texto(value: unknown): string {
 }
 
 function telefonoNormal(raw: string): string {
-  return telefonoWhatsapp(raw) ?? raw.replace(/\D/g, "");
+  return destinoWhatsapp(raw) ?? raw.replace(/\D/g, "");
 }
 
 function origen(): string | null {
@@ -312,9 +312,19 @@ export async function guardarMensaje(
     tipo?: string;
     raw?: unknown;
     meta?: Record<string, unknown> | null;
+    mediaId?: string | null;
+    nombrePerfil?: string | null;
+    /** Timestamp de Meta (ISO). En entrantes pasa a ultimo_entrante_at. */
+    ocurridoEn?: string | null;
   },
 ): Promise<MensajeAsistente | null> {
   const ahora = new Date().toISOString();
+  const ocurrido = input.ocurridoEn || ahora;
+  const meta = {
+    ...(input.meta ?? {}),
+    ...(input.mediaId ? { mediaId: input.mediaId } : {}),
+    ...(input.nombrePerfil ? { nombrePerfil: input.nombrePerfil } : {}),
+  };
   const { data, error } = await sb
     .from("whatsapp_mensajes")
     .insert({
@@ -330,7 +340,8 @@ export async function guardarMensaje(
       cuerpo: input.cuerpo,
       asset_id: input.assetId ?? null,
       raw: input.raw ?? null,
-      meta: input.meta ?? null,
+      meta: Object.keys(meta).length ? meta : null,
+      created_at: ocurrido,
     })
     .select("*")
     .single();
@@ -338,8 +349,8 @@ export async function guardarMensaje(
     if (error.code === "23505") return null;
     throw new Error(error.message);
   }
-  const cambios: Record<string, unknown> = { ultimo_mensaje_at: ahora, updated_at: ahora };
-  if (input.direccion === "entrante") cambios.ultimo_entrante_at = ahora;
+  const cambios: Record<string, unknown> = { ultimo_mensaje_at: ocurrido, updated_at: ahora };
+  if (input.direccion === "entrante") cambios.ultimo_entrante_at = ocurrido;
   await sb.from("asistente_conversaciones").update(cambios).eq("id", input.conversacion.id);
   return presentMensaje(data as Record<string, unknown>);
 }
@@ -563,6 +574,11 @@ export interface OpcionesEntrante {
   wamid?: string | null;
   tipo?: string;
   raw?: unknown;
+  mediaId?: string | null;
+  ocurridoEn?: string | null;
+  nombrePerfil?: string | null;
+  /** Foto, audio, ubicación…: acuse y escalado, sin pasar el marcador al LLM. */
+  requiereGestor?: boolean;
   compradorId?: string | null;
   /** Motor alternativo (LLM). Si falla, se usa el de reglas. */
   decidir?: (conv: EstadoConversacion, textoEntrante: string, puerto: PuertoMotor) => ReturnType<typeof decidirRespuesta>;
@@ -579,8 +595,15 @@ export async function procesarEntrante(
 ): Promise<ResultadoEntrante> {
   const { estado } = await obtenerConversacion(sb, telefono, { canal: opciones.canal, compradorId: opciones.compradorId });
   let conv = estado;
-  if (conv.contexto.canal !== opciones.canal) {
-    conv = { ...conv, contexto: { ...conv.contexto, canal: opciones.canal } };
+  if (conv.contexto.canal !== opciones.canal || (opciones.nombrePerfil && conv.contexto.nombrePerfil !== opciones.nombrePerfil)) {
+    conv = {
+      ...conv,
+      contexto: {
+        ...conv.contexto,
+        canal: opciones.canal,
+        ...(opciones.nombrePerfil ? { nombrePerfil: opciones.nombrePerfil } : {}),
+      },
+    };
     await sb.from("asistente_conversaciones").update({ contexto: conv.contexto }).eq("id", conv.id);
   }
   const entrante = await guardarMensaje(sb, {
@@ -593,6 +616,9 @@ export async function procesarEntrante(
     wamid: opciones.wamid ?? null,
     tipo: opciones.tipo,
     raw: opciones.raw,
+    mediaId: opciones.mediaId,
+    nombrePerfil: opciones.nombrePerfil,
+    ocurridoEn: opciones.ocurridoEn,
   });
   const motor = opciones.motor ?? motorConfigurado();
   const base: ResultadoEntrante = {
@@ -608,6 +634,21 @@ export async function procesarEntrante(
   if (conv.modo === "humano") {
     await notificarAdmins(sb, "asistente_mensaje", `${conv.nombreComprador ?? conv.telefono} escribió (modo gestor): ${cuerpo}`, conv.id);
     return base;
+  }
+  if (opciones.requiereGestor) {
+    const tipo = opciones.tipo ?? "desconocido";
+    const acuse = acuseMedia(tipo);
+    const pregunta = `El comprador envió ${etiquetaMedia(tipo).toLowerCase()} por WhatsApp${opciones.mediaId ? ` (media ${opciones.mediaId})` : ""}${cuerpo ? `: ${cuerpo}` : ""}`;
+    const escalada = await escalarPregunta(sb, { conversacion: conv, assetId: conv.ultimoAssetId, pregunta });
+    const res = await enviarYGuardar(sb, conv, acuse, "asistente", {
+      meta: { intencion: "media", tipo, mediaId: opciones.mediaId ?? null },
+    });
+    return {
+      ...base,
+      respuesta: acuse,
+      acciones: [{ tipo: "pregunta_escalada", preguntaId: escalada.id, assetId: conv.ultimoAssetId }, { tipo: "aviso_gestor", motivo: "media" }],
+      envio: res.envio,
+    };
   }
   if (motor === "externo") {
     if (opciones.avisarAgente) {
