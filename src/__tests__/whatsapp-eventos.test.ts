@@ -3,8 +3,13 @@ import {
   acuseMedia,
   clasificarWebhookWhatsapp,
   cuerpoAlmacenado,
+  estadoEntregaGana,
+  minutosEcoHumano,
+  modoHumanoExpirado,
+  planModoTrasEco,
   timestampMetaAIso,
 } from "@/lib/whatsapp-eventos";
+import { puedeReintentarEntrante, siguienteMarcaReintento } from "@/lib/asistente/reintento-entrante";
 
 const PHONE = "123456";
 
@@ -112,6 +117,42 @@ describe("webhook de Meta", () => {
     expect(eventos.ecos).toEqual([expect.objectContaining({ telefono: "34600111222", wamid: "wamid.eco", cuerpo: "Te escribo desde la app" })]);
     expect(eventos.mensajes).toEqual([]);
     expect(eventos.ignorados).toEqual(["history", "smb_app_state_sync", "phone_number_id:otro-numero"]);
+  });
+
+  it("no degrada un acuse de lectura y deja reintentar un entrante a medias", () => {
+    expect(estadoEntregaGana(null, "sent")).toBe(true);
+    expect(estadoEntregaGana("sent", "delivered")).toBe(true);
+    expect(estadoEntregaGana("read", "delivered")).toBe(false);
+    expect(estadoEntregaGana("read", "failed")).toBe(false);
+    expect(estadoEntregaGana("sent", "failed")).toBe(true);
+
+    expect(puedeReintentarEntrante("pendiente_reintento", { intentos: 1 })).toBe(true);
+    expect(puedeReintentarEntrante("pendiente_reintento", { intentos: 3 })).toBe(false);
+    expect(puedeReintentarEntrante("recibido", { intentos: 0 })).toBe(false);
+    expect(siguienteMarcaReintento({ mediaId: "m1" }, "boom").estado).toBe("pendiente_reintento");
+    expect(siguienteMarcaReintento({ intentos: 2 }, "boom").estado).toBe("error");
+  });
+
+  it("el eco de la app pasa a modo humano un tiempo configurable y luego caduca", () => {
+    const ahora = new Date("2026-12-09T12:00:00.000Z");
+    expect(minutosEcoHumano({})).toBe(120);
+    expect(minutosEcoHumano({ WHATSAPP_ECO_HUMANO_MINUTOS: "30" })).toBe(30);
+    const manual = planModoTrasEco({ modo: "humano", humanoAutomatico: false, ahora, minutos: 30 });
+    expect(manual).toEqual({ cambiar: false });
+    const auto = planModoTrasEco({ modo: "bot", humanoAutomatico: false, ahora, minutos: 30 });
+    expect(auto).toEqual({ cambiar: true, humanoHasta: "2026-12-09T12:30:00.000Z" });
+    expect(modoHumanoExpirado({
+      modo: "humano",
+      humanoAutomatico: true,
+      humanoHasta: "2026-12-09T12:30:00.000Z",
+      ahora: new Date("2026-12-09T12:30:00.000Z"),
+    })).toBe(true);
+    expect(modoHumanoExpirado({
+      modo: "humano",
+      humanoAutomatico: false,
+      humanoHasta: "2026-12-09T12:00:00.000Z",
+      ahora,
+    })).toBe(false);
   });
 
   it("convierte el timestamp de Meta a ISO", () => {

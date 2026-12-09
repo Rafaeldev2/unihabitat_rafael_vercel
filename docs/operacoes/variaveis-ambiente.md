@@ -48,6 +48,7 @@ Sem `RESEND_API_KEY`, `sendEmail()` devolve `ok: false` com mensagem clara.
 | `WHATSAPP_TEMPLATE_OPORTUNIDADES` | — | Plantilla con cuerpo `{{1}}` nombre y `{{2}}` resumen. |
 | `WHATSAPP_VERIFY_TOKEN` | — | Token que Meta envía en el GET de verificación del webhook. |
 | `WHATSAPP_APP_SECRET` | — | App Secret de Meta. Obligatorio si `WHATSAPP_ENABLED=true`: valida `X-Hub-Signature-256` también en dry-run. |
+| `WHATSAPP_ECO_HUMANO_MINUTOS` | `120` | Minutos en modo humano tras un eco de la app de WhatsApp Business (`smb_message_echoes`). |
 
 ## URLs públicas
 

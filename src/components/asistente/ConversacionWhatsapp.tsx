@@ -35,7 +35,15 @@ const ETIQUETA_ESTADO: Record<string, string> = {
   enviado: "Enviado",
   dry_run: "Dry-run (no sale)",
   simulado: "Simulador",
-  error: "Error de envío",
+  error: "Error",
+  pendiente_reintento: "Pendiente de reintento",
+};
+
+const ETIQUETA_ENTREGA: Record<string, string> = {
+  sent: "Enviado a WhatsApp",
+  delivered: "Entregado",
+  read: "Leído",
+  failed: "Falló la entrega",
 };
 
 export function hora(iso: string): string {
@@ -64,7 +72,7 @@ export function BurbujaGestor({ m }: { m: MensajeAsistente }) {
       </div>
       <div className="whitespace-pre-wrap break-words">{m.cuerpo}</div>
       <div className={`mt-1 flex justify-between gap-3 text-[10px] ${sub}`}>
-        <span>{ETIQUETA_ESTADO[m.estado] ?? m.estado}</span>
+        <span>{[ETIQUETA_ESTADO[m.estado] ?? m.estado, m.estadoEntrega ? (ETIQUETA_ENTREGA[m.estadoEntrega] ?? m.estadoEntrega) : ""].filter(Boolean).join(" · ")}</span>
         <span>{hora(m.createdAt)}</span>
       </div>
     </div>

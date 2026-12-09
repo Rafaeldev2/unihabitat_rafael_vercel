@@ -48,6 +48,20 @@ describe("proveedor de WhatsApp del asistente", () => {
     expect(JSON.parse(init.body)).toEqual(payloadTexto("34600000101", "hola"));
   });
 
+  it("marca como leído con la misma versión de Graph", async () => {
+    const fetchImpl = vi.fn(async () => ({ ok: true, status: 200, text: async () => "" }));
+    const p = proveedorMeta({
+      WHATSAPP_ENABLED: "true",
+      WHATSAPP_DRY_RUN: "false",
+      WHATSAPP_PHONE_NUMBER_ID: "123",
+      WHATSAPP_ACCESS_TOKEN: "abc",
+    }, fetchImpl);
+    await p.marcarLeido("wamid.LEIDO");
+    const [url, init] = fetchImpl.mock.calls[0] as unknown as [string, { body: string }];
+    expect(url).toBe(`https://graph.facebook.com/${GRAPH_API_VERSION}/123/messages`);
+    expect(JSON.parse(init.body)).toEqual({ messaging_product: "whatsapp", status: "read", message_id: "wamid.LEIDO" });
+  });
+
   it("el simulador nunca envía", async () => {
     expect((await proveedorSimulador.enviarTexto("1", "x")).estado).toBe("simulado");
   });

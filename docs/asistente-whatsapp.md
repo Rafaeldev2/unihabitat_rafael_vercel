@@ -84,7 +84,7 @@ Todos los endpoints de agente exigen `Authorization: Bearer <ASISTENTE_API_TOKEN
 | `POST /api/asistente/herramientas/{nombre}` | Ejecuta una herramienta. Cuerpo = argumentos JSON. Respuesta `{ ok, resultado }` o `{ ok:false, error }` |
 | `POST /api/asistente/mcp` | Servidor **MCP** (Streamable HTTP, JSON-RPC: `initialize`, `tools/list`, `tools/call`, `ping`) |
 | `GET /api/whatsapp/webhook` | Verificación de Meta (`hub.challenge`) |
-| `POST /api/whatsapp/webhook` | Mensajes entrantes de Meta. Comprueba `X-Hub-Signature-256` con `WHATSAPP_APP_SECRET` (obligatoria siempre que `WHATSAPP_ENABLED=true`, también en dry-run). Graph API `v27.0`. |
+| `POST /api/whatsapp/webhook` | Mensajes entrantes de Meta. Comprueba `X-Hub-Signature-256` con `WHATSAPP_APP_SECRET` (obligatoria siempre que `WHATSAPP_ENABLED=true`, también en dry-run) y responde **200** antes de procesar (`after`). Graph API `v27.0`. Ignora otro `phone_number_id`, `history` y `smb_app_state_sync`. Los ecos `smb_message_echoes` se guardan como mensajes del gestor. |
 
 Herramientas:
 
@@ -161,6 +161,7 @@ Para Grok Bot vía **MCP**: añadir un conector MCP HTTP con URL `https://<domin
 | `WHATSAPP_ACCESS_TOKEN` | Para número real | — | Meta |
 | `WHATSAPP_VERIFY_TOKEN` | Para número real | — | Verificación del webhook |
 | `WHATSAPP_APP_SECRET` | Sí, si `WHATSAPP_ENABLED=true` | — | Firma `X-Hub-Signature-256`. Sin ella el POST se rechaza, también en dry-run |
+| `WHATSAPP_ECO_HUMANO_MINUTOS` | No | `120` | Minutos en modo humano tras un mensaje enviado desde la app de WhatsApp Business |
 | `WHATSAPP_TEMPLATE_OPORTUNIDADES` | Para proactivos reales | — | Plantilla fuera de 24 h |
 
 ## Base de datos
@@ -179,6 +180,10 @@ Migraciones (idempotentes, aplicar en orden):
 - `asistente_solicitudes_visita`: solicitudes de visita pendientes de gestión.
 - `asistente_ofertas_gestor`: ofertas de activo propuestas por el gestor a un comprador.
 
+**`20261209b_whatsapp_cloud_api.sql`**:
+- `whatsapp_mensajes.media_id`, `nombre_perfil` y `estado_entrega` (`sent` / `delivered` / `read` / `failed`).
+- Estado interno `pendiente_reintento` para no perder la respuesta si el procesamiento falla después de guardar el `wamid`.
+
 RLS: solo admin (`public.is_admin()`); `anon` sin acceso; el backend usa service role.
 
 ## Demo en staging
@@ -189,4 +194,4 @@ RLS: solo admin (`public.is_admin()`); `anon` sin acceso; el backend usa service
 
 ## Pruebas
 
-`npx vitest run src/__tests__/asistente-*.test.ts` — motor, intenciones, importes, respuestas aprendidas, firma de Meta, proveedor/dry-run, ventana 24 h, MCP, autenticación del API y LLM con cliente simulado.
+`npx vitest run src/__tests__/asistente-*.test.ts src/__tests__/whatsapp*.test.ts` — motor, intenciones, importes, respuestas aprendidas, firma de Meta, proveedor/dry-run, ventana 24 h, webhook (200 + `after`), media, MCP, autenticación del API y LLM con cliente simulado.

@@ -21,6 +21,8 @@ import {
   listDemandasComprador,
 } from "@/lib/cruce-demanda-run";
 import { acuseMedia, destinoWhatsapp, etiquetaMedia, telefonoWhatsapp, telefonosEquivalentes } from "@/lib/whatsapp";
+import { modoHumanoExpirado } from "@/lib/whatsapp-eventos";
+import { puedeReintentarEntrante, siguienteMarcaReintento } from "./reintento-entrante";
 import {
   anadirRespuestaAprendida,
   bloqueRespuestaAprendida,
@@ -49,6 +51,7 @@ export interface MensajeAsistente {
   cuerpo: string;
   assetId: string | null;
   createdAt: string;
+  estadoEntrega: string | null;
 }
 
 export interface ConversacionResumen {
@@ -295,6 +298,7 @@ function presentMensaje(row: Record<string, unknown>): MensajeAsistente {
     cuerpo: texto(row.cuerpo),
     assetId: texto(row.asset_id) || null,
     createdAt: texto(row.created_at),
+    estadoEntrega: texto(row.estado_entrega) || null,
   };
 }
 
@@ -341,6 +345,8 @@ export async function guardarMensaje(
       asset_id: input.assetId ?? null,
       raw: input.raw ?? null,
       meta: Object.keys(meta).length ? meta : null,
+      media_id: input.mediaId ?? null,
+      nombre_perfil: input.nombrePerfil ?? null,
       created_at: ocurrido,
     })
     .select("*")
@@ -391,7 +397,33 @@ export async function enviarYGuardar(
     wamid: envio.wamid,
     meta: { ...(opciones.meta ?? {}), envio: { modo: envio.modo, detalle: envio.detalle } },
   });
+  if (canal === "whatsapp" && envio.estado !== "error") {
+    await marcarConversacionLeida(sb, conv);
+  }
   return { mensaje, envio };
+}
+
+/** Avisa a Meta de que el último entrante ya está leído. No rompe el envío si falla. */
+export async function marcarConversacionLeida(sb: SupabaseClient, conv: EstadoConversacion): Promise<void> {
+  try {
+    const { data, error } = await sb
+      .from("whatsapp_mensajes")
+      .select("wamid")
+      .eq("conversacion_id", conv.id)
+      .eq("direccion", "entrante")
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    if (error) {
+      console.error("[whatsapp] no se pudo leer el último entrante:", error.message);
+      return;
+    }
+    const wamid = texto((data as { wamid?: unknown } | null)?.wamid);
+    if (!wamid) return;
+    await proveedorPara("whatsapp").marcarLeido(wamid);
+  } catch (err) {
+    console.error("[whatsapp] no se pudo marcar como leído:", err instanceof Error ? err.message : err);
+  }
 }
 
 /* ------------------------------------------------------------------ */
@@ -567,6 +599,8 @@ export interface ResultadoEntrante {
   respuesta: string | null;
   acciones: AccionMotor[];
   envio: ResultadoEnvio | null;
+  /** El entrante quedó guardado y el procesamiento falló: hay que reintentarlo. */
+  pendienteReintento: boolean;
 }
 
 export interface OpcionesEntrante {
@@ -594,7 +628,7 @@ export async function procesarEntrante(
   opciones: OpcionesEntrante,
 ): Promise<ResultadoEntrante> {
   const { estado } = await obtenerConversacion(sb, telefono, { canal: opciones.canal, compradorId: opciones.compradorId });
-  let conv = estado;
+  let conv = await liberarHumanoExpirado(sb, estado);
   if (conv.contexto.canal !== opciones.canal || (opciones.nombrePerfil && conv.contexto.nombrePerfil !== opciones.nombrePerfil)) {
     conv = {
       ...conv,
@@ -621,19 +655,56 @@ export async function procesarEntrante(
     ocurridoEn: opciones.ocurridoEn,
   });
   const motor = opciones.motor ?? motorConfigurado();
+  let mensajeId = entrante?.id ?? null;
+  let createdAt = entrante?.createdAt ?? null;
+  let reintento = false;
+  if (!mensajeId && opciones.wamid) {
+    const previo = await filaPorWamid(sb, opciones.wamid);
+    if (previo && puedeReintentarEntrante(previo.estado, previo.meta)) {
+      mensajeId = previo.id;
+      createdAt = previo.createdAt;
+      reintento = true;
+    }
+  }
   const base: ResultadoEntrante = {
     conversacionId: conv.id,
-    duplicado: entrante == null,
+    duplicado: !reintento && entrante == null,
     modo: conv.modo,
     motor,
     respuesta: null,
     acciones: [],
     envio: null,
+    pendienteReintento: false,
   };
-  if (!entrante) return base;
+  if (!mensajeId || !createdAt) return base;
+
+  try {
+    if (reintento && await haySalientePosterior(sb, conv.id, createdAt)) {
+      await sb.from("whatsapp_mensajes").update({ estado: "recibido" }).eq("id", mensajeId);
+      return { ...base, duplicado: true };
+    }
+    const resultado = await continuarEntrante(sb, conv, cuerpo, opciones, motor, mensajeId);
+    if (reintento) {
+      await sb.from("whatsapp_mensajes").update({ estado: "recibido" }).eq("id", mensajeId);
+    }
+    return { ...base, ...resultado, duplicado: false };
+  } catch (err) {
+    const pendienteReintento = await marcarFalloProceso(sb, mensajeId, err);
+    return { ...base, duplicado: false, pendienteReintento };
+  }
+}
+
+async function continuarEntrante(
+  sb: SupabaseClient,
+  conv: EstadoConversacion,
+  cuerpo: string,
+  opciones: OpcionesEntrante,
+  motor: MotorAsistente,
+  mensajeId: string,
+): Promise<Pick<ResultadoEntrante, "modo" | "respuesta" | "acciones" | "envio">> {
   if (conv.modo === "humano") {
     await notificarAdmins(sb, "asistente_mensaje", `${conv.nombreComprador ?? conv.telefono} escribió (modo gestor): ${cuerpo}`, conv.id);
-    return base;
+    return { modo: conv.modo, respuesta: null, acciones: [], envio: null };
   }
   if (opciones.requiereGestor) {
     const tipo = opciones.tipo ?? "desconocido";
@@ -644,7 +715,7 @@ export async function procesarEntrante(
       meta: { intencion: "media", tipo, mediaId: opciones.mediaId ?? null },
     });
     return {
-      ...base,
+      modo: conv.modo,
       respuesta: acuse,
       acciones: [{ tipo: "pregunta_escalada", preguntaId: escalada.id, assetId: conv.ultimoAssetId }, { tipo: "aviso_gestor", motivo: "media" }],
       envio: res.envio,
@@ -660,10 +731,10 @@ export async function procesarEntrante(
         comprador_nombre: conv.nombreComprador,
         ultimo_asset_id: conv.ultimoAssetId,
         texto: cuerpo,
-        mensaje_id: entrante.id,
+        mensaje_id: mensajeId,
       }).catch((err) => console.error("[asistente] aviso agente:", err instanceof Error ? err.message : err));
     }
-    return base;
+    return { modo: conv.modo, respuesta: null, acciones: [], envio: null };
   }
 
   const puerto = puertoSupabase(sb);
@@ -675,26 +746,79 @@ export async function procesarEntrante(
     decision = await decidirRespuesta(conv, cuerpo, puerto);
   }
 
+  const contexto = { ...decision.contexto, canal: opciones.canal, nombrePerfil: conv.contexto.nombrePerfil ?? decision.contexto.nombrePerfil };
   await sb
     .from("asistente_conversaciones")
     .update({
       ultimo_asset_id: decision.assetId,
       etiquetas: decision.etiquetas,
-      contexto: { ...decision.contexto, canal: opciones.canal },
+      contexto,
       updated_at: new Date().toISOString(),
     })
     .eq("id", conv.id);
-  conv = { ...conv, ultimoAssetId: decision.assetId, etiquetas: decision.etiquetas, contexto: { ...decision.contexto, canal: opciones.canal } };
+  const actualizada = { ...conv, ultimoAssetId: decision.assetId, etiquetas: decision.etiquetas, contexto };
 
   let envio: ResultadoEnvio | null = null;
   if (decision.respuesta) {
-    const res = await enviarYGuardar(sb, conv, decision.respuesta, "asistente", {
+    const res = await enviarYGuardar(sb, actualizada, decision.respuesta, "asistente", {
       assetId: decision.assetId,
       meta: { intencion: decision.intencion, acciones: decision.acciones, motor },
     });
     envio = res.envio;
   }
-  return { ...base, respuesta: decision.respuesta, acciones: decision.acciones, envio };
+  return { modo: conv.modo, respuesta: decision.respuesta, acciones: decision.acciones, envio };
+}
+
+async function liberarHumanoExpirado(sb: SupabaseClient, conv: EstadoConversacion): Promise<EstadoConversacion> {
+  const humanoHasta = typeof conv.contexto.humanoHasta === "string" ? conv.contexto.humanoHasta : null;
+  if (!modoHumanoExpirado({
+    modo: conv.modo,
+    humanoAutomatico: conv.contexto.humanoAutomatico === true,
+    humanoHasta,
+    ahora: new Date(),
+  })) return conv;
+  const contexto = { ...conv.contexto, humanoAutomatico: false, humanoHasta: null };
+  const { error } = await sb.from("asistente_conversaciones").update({
+    modo: "bot",
+    tomada_por: null,
+    contexto,
+    updated_at: new Date().toISOString(),
+  }).eq("id", conv.id);
+  if (error) throw new Error(error.message);
+  return { ...conv, modo: "bot", contexto };
+}
+
+async function filaPorWamid(
+  sb: SupabaseClient,
+  wamid: string,
+): Promise<{ id: string; estado: string; meta: unknown; createdAt: string } | null> {
+  const { data, error } = await sb.from("whatsapp_mensajes").select("id, estado, meta, created_at").eq("wamid", wamid).maybeSingle();
+  if (error) throw new Error(error.message);
+  if (!data) return null;
+  const row = data as { id: string; estado: string; meta: unknown; created_at: string };
+  return { id: row.id, estado: row.estado, meta: row.meta, createdAt: row.created_at };
+}
+
+async function haySalientePosterior(sb: SupabaseClient, conversacionId: string, desde: string): Promise<boolean> {
+  const { data, error } = await sb
+    .from("whatsapp_mensajes")
+    .select("id")
+    .eq("conversacion_id", conversacionId)
+    .eq("direccion", "saliente")
+    .gt("created_at", desde)
+    .limit(1);
+  if (error) throw new Error(error.message);
+  return ((data ?? []) as unknown[]).length > 0;
+}
+
+async function marcarFalloProceso(sb: SupabaseClient, id: string, err: unknown): Promise<boolean> {
+  const message = err instanceof Error ? err.message : String(err);
+  const { data } = await sb.from("whatsapp_mensajes").select("meta").eq("id", id).maybeSingle();
+  const marca = siguienteMarcaReintento((data as { meta?: unknown } | null)?.meta, message);
+  const { error } = await sb.from("whatsapp_mensajes").update({ estado: marca.estado, meta: marca.meta }).eq("id", id);
+  if (error) console.error("[whatsapp] no se pudo marcar el reintento:", error.message);
+  console.error("[whatsapp] procesamiento del entrante:", message);
+  return marca.estado === "pendiente_reintento";
 }
 
 /* ------------------------------------------------------------------ */
@@ -702,9 +826,17 @@ export async function procesarEntrante(
 /* ------------------------------------------------------------------ */
 
 export async function cambiarModo(sb: SupabaseClient, conversacionId: string, modo: "bot" | "humano", gestor: string): Promise<void> {
+  const { data: actual, error: lectura } = await sb.from("asistente_conversaciones").select("contexto").eq("id", conversacionId).maybeSingle();
+  if (lectura) throw new Error(lectura.message);
+  const previo = ((actual as { contexto?: Record<string, unknown> } | null)?.contexto ?? {});
   const { data, error } = await sb
     .from("asistente_conversaciones")
-    .update({ modo, tomada_por: modo === "humano" ? gestor : null, updated_at: new Date().toISOString() })
+    .update({
+      modo,
+      tomada_por: modo === "humano" ? gestor : null,
+      contexto: { ...previo, humanoAutomatico: false, humanoHasta: null },
+      updated_at: new Date().toISOString(),
+    })
     .eq("id", conversacionId)
     .select("id, modo")
     .single();

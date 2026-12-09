@@ -26,6 +26,10 @@ export interface ContextoConversacion {
   canal?: "whatsapp" | "simulador";
   /** Nombre de perfil que manda Meta en el webhook. */
   nombrePerfil?: string | null;
+  /** La app de WhatsApp Business puso la conversación en modo humano. */
+  humanoAutomatico?: boolean;
+  /** ISO hasta el que el modo humano automático sigue vigente. */
+  humanoHasta?: string | null;
   [key: string]: unknown;
 }
 

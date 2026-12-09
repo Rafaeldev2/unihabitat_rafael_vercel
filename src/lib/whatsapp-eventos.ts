@@ -308,3 +308,43 @@ export function clasificarWebhookWhatsapp(payload: unknown, phoneNumberIdEsperad
 export function extraerMensajesWhatsapp(payload: unknown, phoneNumberIdEsperado?: string | null): MensajeWhatsappEntrante[] {
   return clasificarWebhookWhatsapp(payload, phoneNumberIdEsperado).mensajes;
 }
+
+const RANGO_ENTREGA: Record<string, number> = { sent: 1, delivered: 2, read: 3 };
+
+/** Un acuse posterior no pisa uno anterior (read no vuelve a sent). failed no pisa read. */
+export function estadoEntregaGana(actual: string | null | undefined, incoming: string): boolean {
+  if (incoming === "failed") return actual !== "read";
+  const previo = actual ? RANGO_ENTREGA[actual] ?? 0 : 0;
+  const nuevo = RANGO_ENTREGA[incoming] ?? 0;
+  return nuevo > 0 && nuevo >= previo;
+}
+
+export function minutosEcoHumano(env: Record<string, string | undefined>): number {
+  const n = Number((env.WHATSAPP_ECO_HUMANO_MINUTOS ?? "").trim());
+  if (!Number.isFinite(n) || n <= 0) return 120;
+  return Math.min(Math.floor(n), 24 * 60);
+}
+
+export function planModoTrasEco(input: {
+  modo: "bot" | "humano";
+  humanoAutomatico: boolean;
+  ahora: Date;
+  minutos: number;
+}): { cambiar: false } | { cambiar: true; humanoHasta: string } {
+  if (input.modo === "humano" && !input.humanoAutomatico) return { cambiar: false };
+  return {
+    cambiar: true,
+    humanoHasta: new Date(input.ahora.getTime() + input.minutos * 60_000).toISOString(),
+  };
+}
+
+export function modoHumanoExpirado(input: {
+  modo: "bot" | "humano";
+  humanoAutomatico: boolean;
+  humanoHasta: string | null | undefined;
+  ahora: Date;
+}): boolean {
+  if (input.modo !== "humano" || !input.humanoAutomatico || !input.humanoHasta) return false;
+  const t = Date.parse(input.humanoHasta);
+  return Number.isFinite(t) && t <= input.ahora.getTime();
+}

@@ -40,6 +40,8 @@ export interface ProveedorWhatsapp {
     nombre: string;
     oportunidades: OportunidadWhatsapp[];
   }): Promise<ResultadoEnvio>;
+  /** Marca un entrante como leído en Meta. En dry-run no llama a la API. */
+  marcarLeido(wamid: string): Promise<void>;
 }
 
 type FetchLike = (
@@ -72,6 +74,7 @@ export const proveedorSimulador: ProveedorWhatsapp = {
   async enviarPlantillaOportunidades() {
     return { estado: "simulado", wamid: null, detalle: null, modo: "plantilla" };
   },
+  async marcarLeido() {},
 };
 
 function wamidDeRespuesta(raw: string): string | null {
@@ -115,6 +118,26 @@ export function proveedorMeta(env: WhatsappEnv = process.env, fetchImpl: FetchLi
 
   return {
     nombre: "meta",
+    async marcarLeido(wamid) {
+      const id = wamid.trim();
+      if (!id || !whatsappHabilitado(env) || whatsappEnDryRun(env)) return;
+      const phoneNumberId = (env.WHATSAPP_PHONE_NUMBER_ID ?? "").trim();
+      const token = (env.WHATSAPP_ACCESS_TOKEN ?? "").trim();
+      if (!phoneNumberId || !token) return;
+      try {
+        const res = await fetchImpl(urlGraphMensajes(phoneNumberId), {
+          method: "POST",
+          headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+          body: JSON.stringify({ messaging_product: "whatsapp", status: "read", message_id: id }),
+        });
+        if (!res.ok) {
+          const raw = await res.text();
+          console.error("[whatsapp] no se pudo marcar como leído", res.status, raw.slice(0, 200));
+        }
+      } catch (err) {
+        console.error("[whatsapp] no se pudo marcar como leído", err instanceof Error ? err.message : err);
+      }
+    },
     async enviarTexto(to, texto) {
       const dest = telefonoWhatsapp(to);
       if (!dest) return { estado: "error", wamid: null, detalle: "Teléfono no válido", modo: "texto" };
