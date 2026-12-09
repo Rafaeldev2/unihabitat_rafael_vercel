@@ -1,19 +1,26 @@
-# Asistente comercial de WhatsApp
+# Asistente comercial de WhatsApp — Rubén
 
-Estado: **demo en staging** (rama `cursor/asistente-whatsapp-demo`). Sin número de WhatsApp real todavía: todo funciona en **dry-run** y con un **simulador** dentro del CRM.
+Estado: **demo en staging**. Sin número de WhatsApp real todavía: todo funciona en **dry-run** y con un **simulador** dentro del CRM.
+
+El asistente se llama **Rubén** y saluda «Hola, soy Rubén, de Unihabitat». El nombre es configurable con `ASISTENTE_NOMBRE`.
 
 ## Qué hace
 
-| Necesidad (Modesto) | Cómo se resuelve | Dónde se ve |
+| Necesidad | Cómo se resuelve | Dónde se ve |
 |---|---|---|
-| Contestar dudas de un activo (ocupado, NPL / cesión de remate, precio, ubicación, Información Adicional) | El asistente lee la ficha del activo + Información Adicional | Simulador / WhatsApp |
+| Contestar dudas de un activo (ocupado, NPL / cesión de remate, precio, ubicación, Información Adicional) | El asistente lee la ficha del activo + Información Adicional + base de conocimiento | Simulador / WhatsApp |
 | Lo que no sabe → pregunta al admin | Crea una **pregunta pendiente** y avisa a los admins (notificación interna, sin email) | `/admin/asistente` → *Preguntas pendientes* |
 | Aprender | La respuesta del admin se añade a **Información Adicional** del activo (bloque `P: … / R: …`) y se envía al comprador. La próxima vez que alguien pregunte algo parecido, contesta solo | Ficha del activo → Información Adicional |
+| IA con Grok (xAI) | Con `XAI_API_KEY` responde con IA anclada en datos reales del CRM. Sin key o si falla, cae al motor de reglas | Automático |
 | Cruce inverso con mensaje personal | Activo nuevo → busca compradores cuya demanda encaja (mismo motor de cruce del CRM) y redacta un mensaje con el «por qué te encaja» | *Mensajes por aprobar* |
 | Ofertas por chat | «Ofrezco 150.000 € por el DEMO-WA-104» → pide confirmación → crea la oferta (estado *realizada*) con historial | `/admin/ofertas` |
 | Historial por comprador | Pestaña **WhatsApp** en la ficha del comprador | `/admin/compradores/[id]` |
 | Upsell | Quien preguntó por un ocupado recibe propuesta de un NPL / cesión de remate de la misma provincia | *Mensajes por aprobar* |
 | Humano al mando | El admin ve las conversaciones, **toma el control** (el asistente se calla) y **aprueba** cualquier mensaje proactivo antes de que salga | Panel y ficha del comprador |
+| Gestor actualiza ficha | Cuando el gestor escribe «el precio es 150.000 €» o similar, el sistema detecta el dato y propone actualizar la ficha del activo | *Propuestas de actualización* |
+| Cabecera del activo | En el panel, cada conversación muestra arriba el activo actual: referencia, estado, precio y link | Panel del asistente |
+| Visitas | Si el comprador pide visitar, el asistente recoge disponibilidad y deja la solicitud pendiente para el gestor | *Solicitudes de visita* |
+| Ofrecer activo | El gestor puede proponer un activo a un comprador desde el panel; pasa por aprobación antes de enviarse | *Ofertas del gestor* |
 
 Reglas de seguridad comercial:
 
@@ -29,6 +36,7 @@ WhatsApp (Meta Cloud API) ──► /api/whatsapp/webhook ─┐
 Simulador (/admin/asistente/simulador) ──────────────┼─► atenderMensaje()
                                                      │      │
                                                      │      ├─ motor «reglas»  (por defecto, sin coste, determinista)
+                                                     │      ├─ motor «grok»    (Grok/xAI + herramientas del CRM)
                                                      │      ├─ motor «llm»     (Anthropic + herramientas del CRM)
                                                      │      └─ motor «externo» (avisa a un agente: Grok Bot u otro)
                                                      │
@@ -37,6 +45,7 @@ Agente externo (Grok Bot…) ──► /api/asistente/mcp  ──┤
                                                      ▼
                          Supabase: asistente_conversaciones, whatsapp_mensajes,
                          asistente_preguntas, asistente_propuestas, ofertas,
+                         asistente_conocimiento, asistente_solicitudes_visita,
                          asset_informacion_adicional, comprador_avisos…
                                                      ▼
                          Proveedor de envío: Meta (o dry-run) / simulador
@@ -55,6 +64,9 @@ Código:
 | `src/lib/asistente/herramientas.ts` | Catálogo de herramientas para agentes (JSON Schema) |
 | `src/lib/asistente/mcp.ts` | Servidor MCP mínimo (JSON-RPC sobre HTTP) |
 | `src/lib/asistente/llm.ts` | Motor LLM (Anthropic, bucle de herramientas) |
+| `src/lib/asistente/llm-grok.ts` | Motor Grok/xAI (compatible OpenAI, con fallback a reglas) |
+| `src/lib/asistente/detectar-datos.ts` | Detecta datos nuevos en mensajes del gestor (precio, ocupación…) |
+| `src/lib/asistente/conocimiento-base.ts` | Base de conocimiento editable (tipos de operación, FAQs) |
 | `src/lib/asistente/atender.ts` | Elige motor y avisa al agente externo |
 | `src/app/actions/asistente.ts` | Server actions del panel (solo admin) |
 | `src/app/admin/asistente/` | Panel y simulador |
@@ -104,7 +116,9 @@ En previews de Vercel con protección hay que añadir además la cabecera de byp
 
 Hay tres formas; se puede empezar por la 1 y pasar a la 2 sin tocar código.
 
-1. **Asistente integrado (por defecto).** `ASISTENTE_MOTOR=reglas`. No hace falta agente: contesta con reglas y datos del CRM. Con `ANTHROPIC_API_KEY` (y `ASISTENTE_MOTOR=llm`) redacta con IA usando las mismas herramientas; si el LLM falla, vuelve a reglas.
+1. **Asistente integrado (por defecto).** `ASISTENTE_MOTOR=reglas`. No hace falta agente: contesta con reglas y datos del CRM.
+   - Con `XAI_API_KEY` y `ASISTENTE_MOTOR=grok` (o solo la key, ya que grok tiene prioridad) redacta con Grok de xAI. Si falla, vuelve a reglas.
+   - Con `ANTHROPIC_API_KEY` y `ASISTENTE_MOTOR=llm` redacta con Anthropic. Si falla, vuelve a reglas.
 2. **Agente externo conversando (Grok Bot).** `ASISTENTE_MOTOR=externo` + `ASISTENTE_AGENTE_WEBHOOK_URL` (+ `ASISTENTE_AGENTE_WEBHOOK_TOKEN`). Por cada mensaje entrante el CRM hace `POST` al agente con:
    ```json
    { "tipo": "mensaje_entrante", "conversacion_id": "…", "telefono": "34600000101",
@@ -132,9 +146,12 @@ Para Grok Bot vía **MCP**: añadir un conector MCP HTTP con URL `https://<domin
 | Variable | Obligatoria | Valor demo staging | Para qué |
 |---|---|---|---|
 | `ASISTENTE_API_TOKEN` | Sí (para agentes) | aleatorio ≥ 24 caracteres | Bearer de `/api/asistente/*` |
-| `ASISTENTE_MOTOR` | No | `reglas` | `reglas` · `llm` · `externo` |
-| `ANTHROPIC_API_KEY` | Solo motor `llm` | — | Clave del LLM |
-| `ASISTENTE_LLM_MODEL` | No | `claude-sonnet-4-5` | Modelo |
+| `ASISTENTE_MOTOR` | No | `reglas` | `reglas` · `grok` · `llm` · `externo` |
+| `ASISTENTE_NOMBRE` | No | `Rubén` | Nombre del asistente en saludos y mensajes |
+| `XAI_API_KEY` | Solo motor `grok` | — | Clave de xAI (Grok) |
+| `XAI_MODEL` | No | `grok-3-mini` | Modelo de Grok a usar |
+| `ANTHROPIC_API_KEY` | Solo motor `llm` | — | Clave de Anthropic |
+| `ASISTENTE_LLM_MODEL` | No | `claude-sonnet-4-5` | Modelo de Anthropic |
 | `ASISTENTE_AGENTE_WEBHOOK_URL` | Solo `externo` | — | Dónde avisar al agente |
 | `ASISTENTE_AGENTE_WEBHOOK_TOKEN` | No | — | Bearer hacia el agente |
 | `ASISTENTE_CANAL_PROACTIVO` | No | `simulador` | Dónde salen las propuestas aprobadas |
@@ -148,12 +165,19 @@ Para Grok Bot vía **MCP**: añadir un conector MCP HTTP con URL `https://<domin
 
 ## Base de datos
 
-Migración `20261201a_asistente_whatsapp.sql` (idempotente):
+Migraciones (idempotentes, aplicar en orden):
 
-- `asistente_conversaciones`: una por teléfono; `modo` (`bot`/`humano`), último activo, etiquetas (`interes_ocupado`…), contexto (oferta pendiente de confirmar).
-- `whatsapp_mensajes` (ampliada): `conversacion_id`, `autor` (comprador/asistente/gestor), `canal`, `estado` (recibido/enviado/dry_run/simulado/error), `asset_id`.
+**`20261201a_asistente_whatsapp.sql`** (base):
+- `asistente_conversaciones`: una por teléfono; `modo` (`bot`/`humano`), último activo, etiquetas (`interes_ocupado`…), contexto.
+- `whatsapp_mensajes` (ampliada): `conversacion_id`, `autor` (comprador/asistente/gestor), `canal`, `estado`, `asset_id`.
 - `asistente_preguntas`: preguntas escaladas y su respuesta.
 - `asistente_propuestas`: mensajes proactivos pendientes / enviados / descartados.
+
+**`20261209a_asistente_actualizaciones_ficha.sql`** (mejoras Rubén):
+- `asistente_propuestas_actualizacion`: datos detectados en mensajes del gestor, pendientes de aplicar a la ficha.
+- `asistente_conocimiento`: base de conocimiento editable (NPL, CDR, REO, visitas…).
+- `asistente_solicitudes_visita`: solicitudes de visita pendientes de gestión.
+- `asistente_ofertas_gestor`: ofertas de activo propuestas por el gestor a un comprador.
 
 RLS: solo admin (`public.is_admin()`); `anon` sin acceso; el backend usa service role.
 

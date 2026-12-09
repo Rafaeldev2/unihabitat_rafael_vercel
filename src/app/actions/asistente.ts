@@ -9,18 +9,23 @@
 import { getServerSession } from "@/lib/auth-server";
 import { actionError, type ActionResult } from "@/lib/action-result";
 import { atenderMensaje } from "@/lib/asistente/atender";
+import { cargarFicha } from "@/lib/asistente/servicio";
+import type { InfoActivoConversacion } from "@/components/asistente/ConversacionWhatsapp";
 import {
+  aplicarPropuestaActualizacion,
   aprobarPropuesta,
   cambiarModo,
   conversacionDeComprador,
   conversacionPorId,
   descartarPregunta,
   descartarPropuesta,
+  descartarPropuestaActualizacion,
   enviarComoGestor,
   leerMensajes,
   listarConversaciones,
   listarPreguntas,
   listarPropuestas,
+  listarPropuestasActualizacion,
   motorConfigurado,
   proponerOportunidades,
   proponerUpsell,
@@ -28,6 +33,7 @@ import {
   type ConversacionResumen,
   type MensajeAsistente,
   type PreguntaAsistente,
+  type PropuestaActualizacion,
   type PropuestaAsistente,
   type ResultadoEntrante,
   type ResultadoPropuestas,
@@ -154,7 +160,7 @@ async function detalle(sb: Awaited<ReturnType<typeof createServiceClient>>, id: 
   };
 }
 
-export async function fetchConversacion(input: { id?: string; compradorId?: string; telefono?: string }): Promise<ActionResult<{ conversacion: ConversacionDetalle | null }>> {
+export async function fetchConversacion(input: { id?: string; compradorId?: string; telefono?: string }): Promise<ActionResult<{ conversacion: ConversacionDetalle | null; infoActivo: InfoActivoConversacion | null }>> {
   try {
     await exigirAdmin();
     const sb = await createServiceClient();
@@ -165,7 +171,25 @@ export async function fetchConversacion(input: { id?: string; compradorId?: stri
       const { data } = await sb.from("asistente_conversaciones").select("id").eq("telefono", tel).maybeSingle();
       id = (data as { id?: string } | null)?.id ?? null;
     }
-    return { ok: true, conversacion: id ? await detalle(sb, id) : null };
+    const conversacion = id ? await detalle(sb, id) : null;
+    let infoActivo: InfoActivoConversacion | null = null;
+    if (conversacion?.ultimoAssetId) {
+      const ficha = await cargarFicha(sb, conversacion.ultimoAssetId);
+      if (ficha) {
+        infoActivo = {
+          id: ficha.id,
+          referencia: ficha.referencia,
+          tipo: ficha.tipo,
+          poblacion: ficha.poblacion,
+          provincia: ficha.provincia,
+          precio: ficha.precio,
+          ocupacion: ficha.ocupacion,
+          modalidad: ficha.modalidad,
+          url: ficha.url,
+        };
+      }
+    }
+    return { ok: true, conversacion, infoActivo };
   } catch (err) {
     return actionError(err, "No se pudo cargar la conversación");
   }
@@ -284,6 +308,52 @@ export async function descartarPropuestaAsistente(id: string): Promise<ActionRes
   }
 }
 
+/* ------------------------------------------------------------------ */
+/*  Propuestas de actualización de ficha                               */
+/* ------------------------------------------------------------------ */
+
+export async function fetchPropuestasActualizacion(
+  estado: "pendiente" | "todas" = "pendiente",
+): Promise<ActionResult<{ propuestas: PropuestaActualizacion[] }>> {
+  try {
+    await exigirAdmin();
+    const sb = await createServiceClient();
+    return { ok: true, propuestas: await listarPropuestasActualizacion(sb, estado) };
+  } catch (err) {
+    return actionError(err, "No se pudieron cargar las propuestas de actualización");
+  }
+}
+
+export async function aplicarPropuestaActualizacionAsistente(
+  id: string,
+  textoEditado?: string,
+): Promise<ActionResult<{ aplicada: boolean }>> {
+  try {
+    const { session, gestor } = await exigirAdmin();
+    const sb = await createServiceClient();
+    const r = await aplicarPropuestaActualizacion(sb, {
+      propuestaId: id,
+      gestor,
+      gestorUserId: session.userId ?? null,
+      textoEditado,
+    });
+    return { ok: true, aplicada: r.aplicada };
+  } catch (err) {
+    return actionError(err, "No se pudo aplicar la actualización");
+  }
+}
+
+export async function descartarPropuestaActualizacionAsistente(id: string): Promise<ActionResult> {
+  try {
+    const { gestor } = await exigirAdmin();
+    const sb = await createServiceClient();
+    await descartarPropuestaActualizacion(sb, id, gestor);
+    return { ok: true };
+  } catch (err) {
+    return actionError(err, "No se pudo descartar");
+  }
+}
+
 /**
  * Deja la demo como al principio: borra conversaciones, preguntas,
  * propuestas, ofertas, avisos y oportunidades de los compradores DEMO-*
@@ -304,6 +374,7 @@ export async function reiniciarDemoAsistente(): Promise<ActionResult<{ borradas:
       if (convIds.length) {
         await sb.from("whatsapp_mensajes").delete().in("conversacion_id", convIds);
         await sb.from("asistente_preguntas").delete().in("conversacion_id", convIds);
+        await sb.from("asistente_propuestas_actualizacion").delete().in("conversacion_id", convIds);
         const { count } = await sb.from("asistente_conversaciones").delete({ count: "exact" }).in("id", convIds);
         borradas += count ?? 0;
       }

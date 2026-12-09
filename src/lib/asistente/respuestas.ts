@@ -1,6 +1,8 @@
 /**
  * Textos que el asistente envía. Sin LLM: frases fijas con los datos
  * del activo. Cortas, en español y en tono cercano.
+ *
+ * El nombre del asistente es configurable con ASISTENTE_NOMBRE (default: Rubén).
  */
 
 import { formatearPrecio, etiquetaNivel, type DemandaComprador, type NivelCruce } from "@/lib/cruce-demanda";
@@ -15,6 +17,12 @@ import {
   type FichaActivoAsistente,
 } from "./conocimiento";
 import type { TemaPregunta } from "./intenciones";
+
+export const NOMBRE_ASISTENTE_DEFECTO = "Rubén";
+
+export function nombreAsistenteConfigurado(env: Record<string, string | undefined> = process.env): string {
+  return (env.ASISTENTE_NOMBRE ?? "").trim() || NOMBRE_ASISTENTE_DEFECTO;
+}
 
 export interface RespuestaActivo {
   /** Frases que el asistente sabe contestar. */
@@ -122,9 +130,10 @@ export function textoFichaBreve(f: FichaActivoAsistente): string {
   return lineas.join("\n");
 }
 
-export function saludo(nombre: string | null): string {
+export function saludo(nombre: string | null, nombreAsistente?: string): string {
+  const asistente = nombreAsistente ?? nombreAsistenteConfigurado();
   const quien = nombre ? `Hola ${nombre.split(" ")[0]}` : "Hola";
-  return `${quien}, soy el asistente de Unihabitat. Puedo contarte cualquier detalle de nuestros activos (si está ocupado, si es NPL o cesión de remate, precio, ubicación…) y tramitar tu oferta. ¿Sobre qué activo quieres información? Puedes pasarme la referencia o el enlace.`;
+  return `${quien}, soy ${asistente}, de Unihabitat. Puedo contarte cualquier detalle de nuestros activos (si está ocupado, si es NPL o cesión de remate, precio, ubicación…) y tramitar tu oferta. ¿Sobre qué activo quieres información? Puedes pasarme la referencia o el enlace.`;
 }
 
 export const TEXTO_ESCALADO =
@@ -161,17 +170,19 @@ export function motivoEncaje(f: FichaActivoAsistente, demanda: DemandaComprador,
   return razones.join(" ");
 }
 
-export function mensajeOportunidad(nombre: string, f: FichaActivoAsistente, motivo: string): string {
+export function mensajeOportunidad(nombre: string, f: FichaActivoAsistente, motivo: string, nombreAsistente?: string): string {
+  const asistente = nombreAsistente ?? nombreAsistenteConfigurado();
   const quien = nombre ? nombre.split(" ")[0] : "";
   return [
-    `Hola${quien ? ` ${quien}` : ""}, soy el asistente de Unihabitat. Acaba de entrar un activo que encaja con lo que buscas:`,
+    `Hola${quien ? ` ${quien}` : ""}, soy ${asistente}, de Unihabitat. Acaba de entrar un activo que encaja con lo que buscas:`,
     resumenActivo(f),
     `Te lo propongo porque ${motivo}.`,
     "¿Quieres más detalles o presentar una oferta? Contesta a este mensaje.",
   ].join("\n");
 }
 
-export function mensajeUpsell(nombre: string, f: FichaActivoAsistente, origen: FichaActivoAsistente | null): string {
+export function mensajeUpsell(nombre: string, f: FichaActivoAsistente, origen: FichaActivoAsistente | null, nombreAsistente?: string): string {
+  const asistente = nombreAsistente ?? nombreAsistenteConfigurado();
   const quien = nombre ? nombre.split(" ")[0] : "";
   const via = f.modalidad === "npl"
     ? "comprando el crédito (NPL), con un precio de entrada normalmente más bajo"
@@ -180,7 +191,7 @@ export function mensajeUpsell(nombre: string, f: FichaActivoAsistente, origen: F
     ? `Hace poco preguntaste por el activo ocupado de ${lugarActivo(origen)} (Ref. ${origen.referencia}).`
     : "Hace poco te interesaste por un activo ocupado.";
   return [
-    `Hola${quien ? ` ${quien}` : ""}, soy el asistente de Unihabitat. ${intro}`,
+    `Hola${quien ? ` ${quien}` : ""}, soy ${asistente}, de Unihabitat. ${intro}`,
     `Si te encaja ese perfil de inversión, tenemos otra vía en la misma zona: ${via}.`,
     resumenActivo(f),
     "¿Te cuento cómo funciona?",

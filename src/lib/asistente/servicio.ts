@@ -522,12 +522,14 @@ export function puertoSupabase(sb: SupabaseClient): PuertoMotor {
 /*  Pipeline de mensaje entrante                                       */
 /* ------------------------------------------------------------------ */
 
-export type MotorAsistente = "reglas" | "llm" | "externo";
+export type MotorAsistente = "reglas" | "llm" | "grok" | "externo";
 
 export function motorConfigurado(env: Record<string, string | undefined> = process.env): MotorAsistente {
   const v = (env.ASISTENTE_MOTOR ?? "").trim().toLowerCase();
   if (v === "externo") return "externo";
+  if (v === "grok" && (env.XAI_API_KEY ?? "").trim()) return "grok";
   if (v === "llm" && (env.ANTHROPIC_API_KEY ?? "").trim()) return "llm";
+  if (!v && (env.XAI_API_KEY ?? "").trim()) return "grok";
   if (!v && (env.ANTHROPIC_API_KEY ?? "").trim()) return "llm";
   return "reglas";
 }
@@ -652,12 +654,37 @@ export async function cambiarModo(sb: SupabaseClient, conversacionId: string, mo
   if (error) throw new Error(error.message);
 }
 
-export async function enviarComoGestor(sb: SupabaseClient, conversacionId: string, cuerpo: string, gestor: string) {
+export async function enviarComoGestor(
+  sb: SupabaseClient,
+  conversacionId: string,
+  cuerpo: string,
+  gestor: string,
+  opciones: { detectarDatos?: boolean } = {},
+) {
   const t = cuerpo.trim();
   if (!t) throw new Error("Mensaje vacío");
   const conv = await conversacionPorId(sb, conversacionId);
   if (!conv) throw new Error("Conversación no encontrada");
-  return enviarYGuardar(sb, conv, t.slice(0, 4000), "gestor", { meta: { gestor } });
+  const resultado = await enviarYGuardar(sb, conv, t.slice(0, 4000), "gestor", { meta: { gestor } });
+
+  if (opciones.detectarDatos !== false && conv.ultimoAssetId) {
+    const { detectarDatosEnMensaje, tieneConfidencia } = await import("./detectar-datos");
+    const deteccion = detectarDatosEnMensaje(t);
+    if (deteccion.datos.length && tieneConfidencia(deteccion.datos, "media")) {
+      await crearPropuestaActualizacion(sb, {
+        conversacionId,
+        assetId: conv.ultimoAssetId,
+        gestor,
+        datosDetectados: deteccion.datos,
+        textoOriginal: t,
+        textoParaFicha: deteccion.textoParaInformacionAdicional,
+      }).catch((err) => {
+        console.error("[asistente] no se pudo crear propuesta de actualización:", err instanceof Error ? err.message : err);
+      });
+    }
+  }
+
+  return resultado;
 }
 
 /* ------------------------------------------------------------------ */
@@ -1055,6 +1082,366 @@ export async function descartarPropuesta(sb: SupabaseClient, propuestaId: string
     .from("asistente_propuestas")
     .update({ estado: "descartada", revisada_por: gestor, revisada_at: new Date().toISOString() })
     .eq("id", propuestaId)
+    .eq("estado", "pendiente");
+  if (error) throw new Error(error.message);
+}
+
+/* ------------------------------------------------------------------ */
+/*  Propuestas de actualización de ficha (datos detectados del gestor) */
+/* ------------------------------------------------------------------ */
+
+import type { DatoDetectado } from "./detectar-datos";
+
+export interface PropuestaActualizacion {
+  id: string;
+  conversacionId: string | null;
+  assetId: string;
+  assetReferencia: string | null;
+  gestor: string;
+  datosDetectados: DatoDetectado[];
+  textoOriginal: string;
+  textoParaFicha: string | null;
+  estado: "pendiente" | "aplicada" | "descartada";
+  revisadaPor: string | null;
+  createdAt: string;
+}
+
+export async function crearPropuestaActualizacion(
+  sb: SupabaseClient,
+  input: {
+    conversacionId: string;
+    assetId: string;
+    gestor: string;
+    datosDetectados: DatoDetectado[];
+    textoOriginal: string;
+    textoParaFicha: string | null;
+  },
+): Promise<{ id: string }> {
+  const { data, error } = await sb
+    .from("asistente_propuestas_actualizacion")
+    .insert({
+      conversacion_id: input.conversacionId,
+      asset_id: input.assetId,
+      gestor: input.gestor,
+      datos_detectados: input.datosDetectados,
+      texto_original: input.textoOriginal.slice(0, 2000),
+      texto_para_ficha: input.textoParaFicha,
+    })
+    .select("id")
+    .single();
+  if (error) throw new Error(error.message);
+  await notificarAdmins(
+    sb,
+    "asistente_actualizacion",
+    `${input.gestor} escribió sobre ${input.assetId}: se detectaron datos para actualizar la ficha`,
+    texto((data as { id: string }).id),
+  );
+  return { id: texto((data as { id: string }).id) };
+}
+
+export async function listarPropuestasActualizacion(
+  sb: SupabaseClient,
+  estado: "pendiente" | "todas" = "pendiente",
+): Promise<PropuestaActualizacion[]> {
+  let q = sb
+    .from("asistente_propuestas_actualizacion")
+    .select("*, assets:asset_id(referencia)")
+    .order("created_at", { ascending: false })
+    .limit(100);
+  if (estado === "pendiente") q = q.eq("estado", "pendiente");
+  const { data, error } = await q;
+  if (error) throw new Error(error.message);
+  return ((data ?? []) as Array<Record<string, unknown>>).map((f) => ({
+    id: texto(f.id),
+    conversacionId: texto(f.conversacion_id) || null,
+    assetId: texto(f.asset_id),
+    assetReferencia: (f.assets as { referencia?: string } | null)?.referencia ?? null,
+    gestor: texto(f.gestor),
+    datosDetectados: (f.datos_detectados ?? []) as DatoDetectado[],
+    textoOriginal: texto(f.texto_original),
+    textoParaFicha: texto(f.texto_para_ficha) || null,
+    estado: texto(f.estado) as "pendiente" | "aplicada" | "descartada",
+    revisadaPor: texto(f.revisada_por) || null,
+    createdAt: texto(f.created_at),
+  }));
+}
+
+export async function aplicarPropuestaActualizacion(
+  sb: SupabaseClient,
+  input: { propuestaId: string; gestor: string; gestorUserId?: string | null; textoEditado?: string | null },
+): Promise<{ aplicada: boolean }> {
+  const { data, error } = await sb
+    .from("asistente_propuestas_actualizacion")
+    .select("*")
+    .eq("id", input.propuestaId)
+    .maybeSingle();
+  if (error) throw new Error(error.message);
+  if (!data) throw new Error("Propuesta no encontrada");
+  const p = data as Record<string, unknown>;
+  if (p.estado !== "pendiente") throw new Error("La propuesta ya fue revisada");
+
+  const assetId = texto(p.asset_id);
+  const textoNuevo = (input.textoEditado?.trim() || texto(p.texto_para_ficha)).slice(0, 2000);
+  if (!textoNuevo) throw new Error("No hay texto para añadir a la ficha");
+
+  const { data: info, error: infoErr } = await sb
+    .from("asset_informacion_adicional")
+    .select("texto")
+    .eq("asset_id", assetId)
+    .maybeSingle();
+  if (infoErr) throw new Error(infoErr.message);
+
+  const actual = texto((info as { texto?: unknown } | null)?.texto);
+  const nuevo = actual ? `${actual.trimEnd()}\n\n${textoNuevo}` : textoNuevo;
+
+  const { error: upErr } = await sb.from("asset_informacion_adicional").upsert(
+    {
+      asset_id: assetId,
+      texto: nuevo,
+      updated_at: new Date().toISOString(),
+      updated_by: input.gestorUserId ?? null,
+      updated_by_name: input.gestor,
+      updated_by_role: "admin",
+    },
+    { onConflict: "asset_id" },
+  );
+  if (upErr) throw new Error(upErr.message);
+
+  await sb
+    .from("asistente_propuestas_actualizacion")
+    .update({ estado: "aplicada", revisada_por: input.gestor, revisada_at: new Date().toISOString() })
+    .eq("id", input.propuestaId);
+
+  return { aplicada: true };
+}
+
+export async function descartarPropuestaActualizacion(
+  sb: SupabaseClient,
+  propuestaId: string,
+  gestor: string,
+): Promise<void> {
+  const { error } = await sb
+    .from("asistente_propuestas_actualizacion")
+    .update({ estado: "descartada", revisada_por: gestor, revisada_at: new Date().toISOString() })
+    .eq("id", propuestaId)
+    .eq("estado", "pendiente");
+  if (error) throw new Error(error.message);
+}
+
+/* ------------------------------------------------------------------ */
+/*  Solicitudes de visita                                              */
+/* ------------------------------------------------------------------ */
+
+export interface SolicitudVisita {
+  id: string;
+  conversacionId: string | null;
+  compradorId: string | null;
+  compradorNombre: string | null;
+  assetId: string;
+  assetReferencia: string | null;
+  disponibilidad: string;
+  estado: "pendiente" | "confirmada" | "cancelada" | "realizada";
+  notas: string | null;
+  gestionadaPor: string | null;
+  createdAt: string;
+}
+
+export async function crearSolicitudVisita(
+  sb: SupabaseClient,
+  input: { conversacionId?: string; compradorId?: string; assetId: string; disponibilidad: string },
+): Promise<{ id: string }> {
+  const { data, error } = await sb
+    .from("asistente_solicitudes_visita")
+    .insert({
+      conversacion_id: input.conversacionId ?? null,
+      comprador_id: input.compradorId ?? null,
+      asset_id: input.assetId,
+      disponibilidad: input.disponibilidad.slice(0, 1000),
+    })
+    .select("id")
+    .single();
+  if (error) throw new Error(error.message);
+  const nombre = input.compradorId ? await nombreComprador(sb, input.compradorId) : "Contacto";
+  await notificarAdmins(
+    sb,
+    "asistente_visita",
+    `${nombre ?? "Contacto"} quiere visitar ${input.assetId}. Disponibilidad: ${input.disponibilidad.slice(0, 100)}`,
+    texto((data as { id: string }).id),
+  );
+  return { id: texto((data as { id: string }).id) };
+}
+
+export async function listarSolicitudesVisita(
+  sb: SupabaseClient,
+  estado: "pendiente" | "todas" = "pendiente",
+): Promise<SolicitudVisita[]> {
+  let q = sb
+    .from("asistente_solicitudes_visita")
+    .select("*, assets:asset_id(referencia)")
+    .order("created_at", { ascending: false })
+    .limit(100);
+  if (estado === "pendiente") q = q.eq("estado", "pendiente");
+  const { data, error } = await q;
+  if (error) throw new Error(error.message);
+  const filas = (data ?? []) as Array<Record<string, unknown>>;
+  const nombres = new Map<string, string>();
+  for (const id of new Set(filas.map((f) => texto(f.comprador_id)).filter(Boolean))) {
+    nombres.set(id, (await nombreComprador(sb, id)) ?? id);
+  }
+  return filas.map((f) => ({
+    id: texto(f.id),
+    conversacionId: texto(f.conversacion_id) || null,
+    compradorId: texto(f.comprador_id) || null,
+    compradorNombre: nombres.get(texto(f.comprador_id)) ?? null,
+    assetId: texto(f.asset_id),
+    assetReferencia: (f.assets as { referencia?: string } | null)?.referencia ?? null,
+    disponibilidad: texto(f.disponibilidad),
+    estado: texto(f.estado) as SolicitudVisita["estado"],
+    notas: texto(f.notas) || null,
+    gestionadaPor: texto(f.gestionada_por) || null,
+    createdAt: texto(f.created_at),
+  }));
+}
+
+export async function gestionarSolicitudVisita(
+  sb: SupabaseClient,
+  input: { id: string; estado: SolicitudVisita["estado"]; notas?: string; gestor: string },
+): Promise<void> {
+  const { error } = await sb
+    .from("asistente_solicitudes_visita")
+    .update({
+      estado: input.estado,
+      notas: input.notas ?? null,
+      gestionada_por: input.gestor,
+      gestionada_at: new Date().toISOString(),
+    })
+    .eq("id", input.id);
+  if (error) throw new Error(error.message);
+}
+
+/* ------------------------------------------------------------------ */
+/*  Ofertas propuestas por el gestor                                   */
+/* ------------------------------------------------------------------ */
+
+export interface OfertaGestor {
+  id: string;
+  compradorId: string;
+  compradorNombre: string | null;
+  assetId: string;
+  assetReferencia: string | null;
+  mensaje: string;
+  estado: "pendiente" | "aprobada" | "enviada" | "descartada";
+  creadaPor: string;
+  aprobadaPor: string | null;
+  createdAt: string;
+}
+
+export async function crearOfertaGestor(
+  sb: SupabaseClient,
+  input: { compradorId: string; assetId: string; mensaje: string; gestor: string },
+): Promise<{ id: string }> {
+  const { data, error } = await sb
+    .from("asistente_ofertas_gestor")
+    .insert({
+      comprador_id: input.compradorId,
+      asset_id: input.assetId,
+      mensaje: input.mensaje.slice(0, 4000),
+      creada_por: input.gestor,
+    })
+    .select("id")
+    .single();
+  if (error) throw new Error(error.message);
+  return { id: texto((data as { id: string }).id) };
+}
+
+export async function listarOfertasGestor(
+  sb: SupabaseClient,
+  estado: "pendiente" | "todas" = "pendiente",
+): Promise<OfertaGestor[]> {
+  let q = sb
+    .from("asistente_ofertas_gestor")
+    .select("*, assets:asset_id(referencia)")
+    .order("created_at", { ascending: false })
+    .limit(100);
+  if (estado === "pendiente") q = q.eq("estado", "pendiente");
+  const { data, error } = await q;
+  if (error) throw new Error(error.message);
+  const filas = (data ?? []) as Array<Record<string, unknown>>;
+  const nombres = new Map<string, string>();
+  for (const id of new Set(filas.map((f) => texto(f.comprador_id)).filter(Boolean))) {
+    nombres.set(id, (await nombreComprador(sb, id)) ?? id);
+  }
+  return filas.map((f) => ({
+    id: texto(f.id),
+    compradorId: texto(f.comprador_id),
+    compradorNombre: nombres.get(texto(f.comprador_id)) ?? null,
+    assetId: texto(f.asset_id),
+    assetReferencia: (f.assets as { referencia?: string } | null)?.referencia ?? null,
+    mensaje: texto(f.mensaje),
+    estado: texto(f.estado) as OfertaGestor["estado"],
+    creadaPor: texto(f.creada_por),
+    aprobadaPor: texto(f.aprobada_por) || null,
+    createdAt: texto(f.created_at),
+  }));
+}
+
+export async function aprobarOfertaGestor(
+  sb: SupabaseClient,
+  input: { id: string; gestor: string; mensajeEditado?: string },
+): Promise<{ estado: "enviada" | "error"; envio: ResultadoEnvio | null; detalle: string | null }> {
+  const { data, error } = await sb.from("asistente_ofertas_gestor").select("*").eq("id", input.id).maybeSingle();
+  if (error) throw new Error(error.message);
+  if (!data) throw new Error("Oferta no encontrada");
+  const o = data as Record<string, unknown>;
+  if (o.estado !== "pendiente") throw new Error("La oferta ya fue revisada");
+
+  const compradorId = texto(o.comprador_id);
+  const assetId = texto(o.asset_id);
+  const comprador = await sb.from("compradores").select("tel, acepta_whatsapp").eq("id", compradorId).maybeSingle();
+  if (!comprador.data) throw new Error("Comprador no encontrado");
+  const c = comprador.data as { tel?: string; acepta_whatsapp?: boolean };
+  if (!c.acepta_whatsapp) throw new Error("El comprador no acepta WhatsApp");
+  const tel = telefonoWhatsapp(c.tel ?? "");
+  if (!tel) throw new Error("El comprador no tiene un teléfono válido");
+
+  const { estado: convBase } = await obtenerConversacion(sb, tel, { canal: canalProactivoPorDefecto(), compradorId });
+  const conv: EstadoConversacion = { ...convBase, contexto: { ...convBase.contexto, canal: canalProactivoPorDefecto() } };
+  const mensaje = (input.mensajeEditado?.trim() || texto(o.mensaje)).slice(0, 4000);
+
+  const envio = await proveedorPara(canalDe(conv)).enviarTexto(tel, mensaje);
+  const guardado = await guardarMensaje(sb, {
+    conversacion: conv,
+    direccion: "saliente",
+    autor: "asistente",
+    canal: canalDe(conv),
+    estado: envio.estado,
+    cuerpo: mensaje,
+    assetId,
+    wamid: envio.wamid,
+    meta: { ofertaGestorId: input.id, aprobadaPor: input.gestor },
+  });
+
+  if (envio.estado === "error") {
+    await sb.from("asistente_ofertas_gestor").update({ estado: "error" }).eq("id", input.id);
+    return { estado: "error", envio, detalle: envio.detalle };
+  }
+
+  await sb.from("asistente_ofertas_gestor").update({
+    estado: "enviada",
+    aprobada_por: input.gestor,
+    aprobada_at: new Date().toISOString(),
+    mensaje,
+    mensaje_id: guardado?.id ?? null,
+  }).eq("id", input.id);
+
+  return { estado: "enviada", envio, detalle: null };
+}
+
+export async function descartarOfertaGestor(sb: SupabaseClient, id: string, gestor: string): Promise<void> {
+  const { error } = await sb
+    .from("asistente_ofertas_gestor")
+    .update({ estado: "descartada", aprobada_por: gestor, aprobada_at: new Date().toISOString() })
+    .eq("id", id)
     .eq("estado", "pendiente");
   if (error) throw new Error(error.message);
 }

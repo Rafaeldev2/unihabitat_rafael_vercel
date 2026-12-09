@@ -1,13 +1,20 @@
 /**
  * Punto único de entrada de un mensaje del comprador (webhook de Meta,
  * simulador o herramienta `procesar_mensaje`). Elige el motor según
- * ASISTENTE_MOTOR: reglas (defecto), llm (con ANTHROPIC_API_KEY) o externo
- * (reenvía el evento a ASISTENTE_AGENTE_WEBHOOK_URL, p. ej. Grok Bot).
+ * ASISTENTE_MOTOR:
+ *   - reglas (defecto): motor de reglas determinista
+ *   - llm: LLM con Anthropic (ANTHROPIC_API_KEY)
+ *   - grok: LLM con Grok/xAI (XAI_API_KEY), fallback a reglas si falla
+ *   - externo: reenvía evento a ASISTENTE_AGENTE_WEBHOOK_URL (p. ej. Grok Bot)
+ *
+ * Si hay XAI_API_KEY pero no ASISTENTE_MOTOR, se usa Grok automáticamente.
  */
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { decisorLlmDesdeEnv } from "./llm";
-import { motorConfigurado, procesarEntrante, type CanalAsistente, type ResultadoEntrante } from "./servicio";
+import { decisorGrokDesdeEnv } from "./llm-grok";
+import { motorConfigurado, procesarEntrante, type CanalAsistente, type MotorAsistente, type ResultadoEntrante } from "./servicio";
+import { nombreAsistenteConfigurado } from "./respuestas";
 
 export async function avisarAgenteExterno(
   evento: Record<string, unknown>,
@@ -35,6 +42,22 @@ export async function avisarAgenteExterno(
   }
 }
 
+async function obtenerDecisor(
+  sb: SupabaseClient,
+  motor: MotorAsistente,
+  env: Record<string, string | undefined> = process.env,
+) {
+  const nombreAsistente = nombreAsistenteConfigurado(env);
+
+  if (motor === "grok") {
+    return decisorGrokDesdeEnv(sb, env, nombreAsistente);
+  }
+  if (motor === "llm") {
+    return decisorLlmDesdeEnv(sb, env);
+  }
+  return undefined;
+}
+
 export async function atenderMensaje(
   sb: SupabaseClient,
   telefono: string,
@@ -42,11 +65,11 @@ export async function atenderMensaje(
   opciones: { canal: CanalAsistente; wamid?: string | null; tipo?: string; raw?: unknown; compradorId?: string | null },
 ): Promise<ResultadoEntrante> {
   const motor = motorConfigurado();
-  const decidir = motor === "llm" ? (await decisorLlmDesdeEnv(sb)) ?? undefined : undefined;
+  const decisorLlm = await obtenerDecisor(sb, motor);
   return procesarEntrante(sb, telefono, texto, {
     ...opciones,
     motor,
-    decidir,
+    decidir: decisorLlm ?? undefined,
     avisarAgente: motor === "externo" ? (evento) => avisarAgenteExterno(evento) : undefined,
   });
 }

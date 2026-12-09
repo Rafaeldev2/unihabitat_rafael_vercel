@@ -1,0 +1,144 @@
+import { describe, expect, it, vi } from "vitest";
+import { saludo, mensajeOportunidad, mensajeUpsell, nombreAsistenteConfigurado, NOMBRE_ASISTENTE_DEFECTO } from "@/lib/asistente/respuestas";
+import { detectarDatosEnMensaje, tieneConfidencia } from "@/lib/asistente/detectar-datos";
+import { construirFicha } from "@/lib/asistente/conocimiento";
+import { motorConfigurado } from "@/lib/asistente/servicio";
+
+describe("nombre del asistente (Rubén)", () => {
+  it("el nombre por defecto es Rubén", () => {
+    expect(NOMBRE_ASISTENTE_DEFECTO).toBe("Rubén");
+    expect(nombreAsistenteConfigurado({})).toBe("Rubén");
+  });
+
+  it("el saludo incluye el nombre del asistente", () => {
+    const s = saludo("Laura");
+    expect(s).toContain("soy Rubén");
+    expect(s).toContain("de Unihabitat");
+    expect(s).not.toContain("asistente de Unihabitat");
+  });
+
+  it("el saludo usa un nombre personalizado si está configurado", () => {
+    const nombre = nombreAsistenteConfigurado({ ASISTENTE_NOMBRE: "Ana" });
+    expect(nombre).toBe("Ana");
+    const s = saludo("Laura", "Ana");
+    expect(s).toContain("soy Ana");
+  });
+
+  it("mensajeOportunidad incluye el nombre del asistente", () => {
+    const ficha = construirFicha(
+      { id: "DEMO-WA-104", tip: "Vivienda", pob: "Getafe", prov: "Madrid", precio: 165000, sqm: 92, pub: true },
+      [],
+      "",
+      null,
+    );
+    const msg = mensajeOportunidad("Laura", ficha, "encaja con tu búsqueda");
+    expect(msg).toContain("soy Rubén");
+    expect(msg).toContain("de Unihabitat");
+  });
+
+  it("mensajeUpsell incluye el nombre del asistente", () => {
+    const ficha = construirFicha(
+      { id: "DEMO-WA-102", tip: "Vivienda", pob: "Alcorcón", prov: "Madrid", pub: true },
+      [{ categoria: "NPL", deuda: 182000 }],
+      "",
+      null,
+    );
+    const msg = mensajeUpsell("Laura", ficha, null);
+    expect(msg).toContain("soy Rubén");
+    expect(msg).toContain("de Unihabitat");
+  });
+});
+
+describe("detección de datos en mensajes del gestor", () => {
+  it("detecta precio en 'El precio es 150.000 €'", () => {
+    const r = detectarDatosEnMensaje("El precio es 150.000 €");
+    expect(r.datos.length).toBeGreaterThan(0);
+    expect(r.datos[0].tipo).toBe("precio");
+    expect(r.datos[0].valorNumerico).toBe(150000);
+    expect(r.datos[0].confianza).toBe("alta");
+  });
+
+  it("detecta precio en 'lo vendemos a 200k'", () => {
+    const r = detectarDatosEnMensaje("Lo vendemos a 200k");
+    expect(r.datos.some((d) => d.tipo === "precio" && d.valorNumerico === 200000)).toBe(true);
+  });
+
+  it("detecta ocupación en 'está ocupado por inquilinos'", () => {
+    const r = detectarDatosEnMensaje("El piso está ocupado por inquilinos desde 2020");
+    expect(r.datos.some((d) => d.tipo === "ocupacion")).toBe(true);
+    expect(r.datos.find((d) => d.tipo === "ocupacion")?.valor).toContain("Ocupado");
+  });
+
+  it("detecta ocupación libre en 'está libre'", () => {
+    const r = detectarDatosEnMensaje("El activo está libre, puedes visitarlo");
+    expect(r.datos.some((d) => d.tipo === "ocupacion" && d.valor === "Libre")).toBe(true);
+  });
+
+  it("detecta comunidad", () => {
+    const r = detectarDatosEnMensaje("La comunidad es de 80 €/mes");
+    expect(r.datos.some((d) => d.tipo === "comunidad" && d.valorNumerico === 80)).toBe(true);
+  });
+
+  it("detecta IBI", () => {
+    const r = detectarDatosEnMensaje("El IBI es 450€ al año");
+    expect(r.datos.some((d) => d.tipo === "ibi" && d.valorNumerico === 450)).toBe(true);
+  });
+
+  it("detecta característica de garaje", () => {
+    const r = detectarDatosEnMensaje("Tiene plaza de garaje incluida");
+    expect(r.datos.some((d) => d.tipo === "caracteristica")).toBe(true);
+  });
+
+  it("detecta posibilidad de visita", () => {
+    const r = detectarDatosEnMensaje("Se puede visitar los martes y jueves");
+    expect(r.datos.some((d) => d.tipo === "visita")).toBe(true);
+  });
+
+  it("tieneConfidencia filtra correctamente", () => {
+    const r = detectarDatosEnMensaje("El precio es 100.000 €");
+    expect(tieneConfidencia(r.datos, "alta")).toBe(true);
+    expect(tieneConfidencia(r.datos, "media")).toBe(true);
+  });
+
+  it("genera texto para información adicional", () => {
+    const r = detectarDatosEnMensaje("El precio es 150.000 € y tiene garaje");
+    expect(r.textoParaInformacionAdicional).toBeTruthy();
+    expect(r.textoParaInformacionAdicional).toContain("150.000");
+  });
+
+  it("devuelve vacío si no detecta nada", () => {
+    const r = detectarDatosEnMensaje("Hola, buenos días");
+    expect(r.datos.length).toBe(0);
+    expect(r.textoParaInformacionAdicional).toBeNull();
+  });
+});
+
+describe("fallback al motor de reglas sin API key", () => {
+  it("sin XAI_API_KEY ni ANTHROPIC_API_KEY usa motor de reglas", () => {
+    expect(motorConfigurado({})).toBe("reglas");
+  });
+
+  it("con XAI_API_KEY usa motor grok", () => {
+    expect(motorConfigurado({ XAI_API_KEY: "xai-test-key" })).toBe("grok");
+  });
+
+  it("con ASISTENTE_MOTOR=grok pero sin key usa reglas", () => {
+    expect(motorConfigurado({ ASISTENTE_MOTOR: "grok" })).toBe("reglas");
+  });
+
+  it("con ASISTENTE_MOTOR=grok y XAI_API_KEY usa grok", () => {
+    expect(motorConfigurado({ ASISTENTE_MOTOR: "grok", XAI_API_KEY: "xai-test" })).toBe("grok");
+  });
+
+  it("con ANTHROPIC_API_KEY usa motor llm", () => {
+    expect(motorConfigurado({ ANTHROPIC_API_KEY: "sk-ant-test" })).toBe("llm");
+  });
+
+  it("XAI_API_KEY tiene prioridad sobre ANTHROPIC_API_KEY cuando no hay ASISTENTE_MOTOR", () => {
+    expect(motorConfigurado({ XAI_API_KEY: "xai", ANTHROPIC_API_KEY: "ant" })).toBe("grok");
+  });
+
+  it("ASISTENTE_MOTOR=externo siempre usa externo", () => {
+    expect(motorConfigurado({ ASISTENTE_MOTOR: "externo" })).toBe("externo");
+  });
+});

@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { Bot, Hand, Loader2, RefreshCw, Send, UserRound } from "lucide-react";
+import { Bot, Building2, ExternalLink, Hand, Loader2, RefreshCw, Send, UserRound } from "lucide-react";
 import {
   enviarMensajeGestor,
   fetchConversacion,
@@ -12,6 +12,18 @@ import {
 import { raiseActionError } from "@/lib/action-result";
 import type { MensajeAsistente } from "@/lib/asistente/servicio";
 import { toast } from "@/lib/toast";
+
+export interface InfoActivoConversacion {
+  id: string;
+  referencia: string;
+  tipo: string;
+  poblacion: string;
+  provincia: string;
+  precio: number | null;
+  ocupacion: "ocupado" | "libre" | "desconocida";
+  modalidad: "npl" | "cdr" | "venta";
+  url: string | null;
+}
 
 const ETIQUETA_AUTOR: Record<MensajeAsistente["autor"], string> = {
   comprador: "Comprador",
@@ -60,6 +72,66 @@ export function BurbujaGestor({ m }: { m: MensajeAsistente }) {
   );
 }
 
+function formatearPrecio(precio: number | null): string {
+  if (precio == null) return "Precio a consultar";
+  return `${precio.toLocaleString("es-ES")} €`;
+}
+
+function etiquetaOcupacion(ocupacion: "ocupado" | "libre" | "desconocida"): { texto: string; clase: string } {
+  switch (ocupacion) {
+    case "ocupado":
+      return { texto: "Ocupado", clase: "bg-red/10 text-red" };
+    case "libre":
+      return { texto: "Libre", clase: "bg-green/10 text-green" };
+    default:
+      return { texto: "Sin datos", clase: "bg-muted/10 text-muted" };
+  }
+}
+
+function etiquetaModalidad(modalidad: "npl" | "cdr" | "venta"): string {
+  switch (modalidad) {
+    case "npl":
+      return "NPL";
+    case "cdr":
+      return "CDR";
+    default:
+      return "Venta";
+  }
+}
+
+function CabeceraActivo({ activo }: { activo: InfoActivoConversacion }) {
+  const ocup = etiquetaOcupacion(activo.ocupacion);
+  const lugar = activo.poblacion && activo.provincia && activo.poblacion !== activo.provincia
+    ? `${activo.poblacion} (${activo.provincia})`
+    : activo.poblacion || activo.provincia || "España";
+
+  return (
+    <div className="flex items-start gap-3 rounded-lg border border-gold/30 bg-gold/5 px-4 py-3" data-testid="cabecera-activo">
+      <div className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-lg bg-gold/15 text-gold">
+        <Building2 size={20} />
+      </div>
+      <div className="flex-1 min-w-0">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="font-semibold text-navy">{activo.referencia}</span>
+          <span className={`rounded px-1.5 py-0.5 text-[10px] font-medium ${ocup.clase}`}>{ocup.texto}</span>
+          <span className="rounded bg-navy/10 px-1.5 py-0.5 text-[10px] font-medium text-navy">{etiquetaModalidad(activo.modalidad)}</span>
+        </div>
+        <div className="mt-0.5 text-sm text-muted">
+          {activo.tipo} en {lugar} · <span className="font-medium text-navy">{formatearPrecio(activo.precio)}</span>
+        </div>
+      </div>
+      <div className="flex gap-2">
+        <Link
+          href={`/admin/assets/${encodeURIComponent(activo.id)}`}
+          className="flex items-center gap-1 rounded-md border border-border bg-white px-2.5 py-1.5 text-xs font-medium text-navy hover:bg-cream"
+        >
+          Ver ficha <ExternalLink size={11} />
+        </Link>
+      </div>
+    </div>
+  );
+}
+
 /**
  * Historial de WhatsApp con control humano: el gestor toma la conversación
  * (el asistente deja de contestar), escribe y la devuelve al asistente.
@@ -74,9 +146,9 @@ export function ConversacionWhatsapp({
   compacto?: boolean;
 }) {
   const [conv, setConv] = useState<ConversacionDetalle | null>(null);
+  const [activo, setActivo] = useState<InfoActivoConversacion | null>(null);
   const listaRef = useRef<HTMLDivElement>(null);
   const totalMensajes = conv?.mensajes.length ?? 0;
-  // Al cargar o llegar mensajes nuevos, se baja al último (como en WhatsApp).
   useEffect(() => {
     const el = listaRef.current;
     if (el) el.scrollTop = el.scrollHeight;
@@ -93,6 +165,7 @@ export function ConversacionWhatsapp({
     } else {
       setError(null);
       setConv(r.conversacion);
+      setActivo(r.infoActivo ?? null);
     }
     setCargando(false);
   }, [compradorId, conversacionId]);
@@ -149,6 +222,7 @@ export function ConversacionWhatsapp({
   const humano = conv.modo === "humano";
   return (
     <div className="flex flex-col gap-3" data-testid="conversacion-whatsapp">
+      {activo ? <CabeceraActivo activo={activo} /> : null}
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-white px-4 py-3">
         <div className="text-sm">
           <span className="font-semibold text-navy">{conv.compradorNombre ?? "Contacto sin ficha"}</span>
