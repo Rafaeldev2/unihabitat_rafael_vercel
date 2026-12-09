@@ -162,7 +162,7 @@ Para Grok Bot vía **MCP**: añadir un conector MCP HTTP con URL `https://<domin
 | `WHATSAPP_VERIFY_TOKEN` | Para número real | — | Verificación del webhook |
 | `WHATSAPP_APP_SECRET` | Sí, si `WHATSAPP_ENABLED=true` | — | Firma `X-Hub-Signature-256`. Sin ella el POST se rechaza, también en dry-run |
 | `WHATSAPP_ECO_HUMANO_MINUTOS` | No | `120` | Minutos en modo humano tras un mensaje enviado desde la app de WhatsApp Business |
-| `WHATSAPP_TEMPLATE_OPORTUNIDADES` | Para proactivos reales | — | Plantilla fuera de 24 h |
+| `WHATSAPP_TEMPLATE_OPORTUNIDADES` | Para proactivos reales | — | Plantilla fuera de 24 h. También la exige el panel si el gestor escribe, responde una pregunta o aprueba una propuesta sin ficha pasadas 24 h |
 
 ## Base de datos
 

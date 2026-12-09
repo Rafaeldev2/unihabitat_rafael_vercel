@@ -42,6 +42,8 @@ export interface EstadoConversacion {
   ultimoAssetId: string | null;
   etiquetas: string[];
   contexto: ContextoConversacion;
+  /** Último mensaje del comprador. Fuera de 24 h un texto libre no sale a WhatsApp. */
+  ultimoEntranteAt?: string | null;
 }
 
 export type AccionMotor =

@@ -33,7 +33,7 @@ import {
   type FilaCargaAsistente,
 } from "./conocimiento";
 import { decidirRespuesta, type AccionMotor, type ContextoConversacion, type EstadoConversacion, type PuertoMotor } from "./motor";
-import { dentroDeVentana, proveedorPara, type ResultadoEnvio } from "./proveedor";
+import { FueraDeVentanaError, fueraDeVentanaWhatsapp, modoEnvioPropuesta, proveedorPara, type ResultadoEnvio } from "./proveedor";
 import { mensajeOportunidad, mensajeUpsell, motivoEncaje } from "./respuestas";
 
 export type CanalAsistente = "whatsapp" | "simulador";
@@ -232,6 +232,7 @@ export function estadoDesdeFila(row: FilaConversacion, nombre: string | null): E
     ultimoAssetId: row.ultimo_asset_id,
     etiquetas: row.etiquetas ?? [],
     contexto: (row.contexto ?? {}) as ContextoConversacion,
+    ultimoEntranteAt: row.ultimo_entrante_at,
   };
 }
 
@@ -858,6 +859,7 @@ export async function enviarComoGestor(
   if (!t) throw new Error("Mensaje vacío");
   const conv = await conversacionPorId(sb, conversacionId);
   if (!conv) throw new Error("Conversación no encontrada");
+  if (fueraDeVentanaWhatsapp(conv.ultimoEntranteAt, canalDe(conv))) throw new FueraDeVentanaError();
   const resultado = await enviarYGuardar(sb, conv, t.slice(0, 4000), "gestor", { meta: { gestor } });
 
   if (opciones.detectarDatos !== false && conv.ultimoAssetId) {
@@ -939,6 +941,11 @@ export async function responderPregunta(
   const p = data as Record<string, unknown>;
   if (p.estado !== "pendiente") throw new Error("La pregunta ya está cerrada");
   const assetId = texto(p.asset_id) || null;
+  const convId = texto(p.conversacion_id);
+  const conv = convId ? await conversacionPorId(sb, convId) : null;
+  if (conv && input.enviar !== false && fueraDeVentanaWhatsapp(conv.ultimoEntranteAt, canalDe(conv))) {
+    throw new FueraDeVentanaError();
+  }
 
   let guardadaEnFicha = false;
   if (assetId && input.guardarEnFicha !== false) {
@@ -969,13 +976,9 @@ export async function responderPregunta(
   }
 
   let enviada = false;
-  const convId = texto(p.conversacion_id);
-  if (convId && input.enviar !== false) {
-    const conv = await conversacionPorId(sb, convId);
-    if (conv) {
-      await enviarYGuardar(sb, conv, respuesta, "gestor", { assetId, meta: { preguntaId: input.preguntaId, gestor: input.gestor } });
-      enviada = true;
-    }
+  if (conv && input.enviar !== false) {
+    await enviarYGuardar(sb, conv, respuesta, "gestor", { assetId, meta: { preguntaId: input.preguntaId, gestor: input.gestor } });
+    enviada = true;
   }
 
   const { error: e2 } = await sb
@@ -1212,13 +1215,13 @@ export async function aprobarPropuesta(
 
   const { estado: convBase } = await obtenerConversacion(sb, tel, { canal: canalProactivoPorDefecto(), compradorId });
   const conv: EstadoConversacion = convBase.contexto.canal ? convBase : { ...convBase, contexto: { ...convBase.contexto, canal: canalProactivoPorDefecto() } };
-  const { data: convRow } = await sb.from("asistente_conversaciones").select("ultimo_entrante_at").eq("id", conv.id).maybeSingle();
   const mensaje = (input.mensajeEditado?.trim() || texto(p.mensaje)).slice(0, 4000);
   const canal = canalDe(conv);
   const proveedor = proveedorPara(canal);
   const ficha = await cargarFicha(sb, assetId);
-  const ventana = dentroDeVentana((convRow as { ultimo_entrante_at?: string | null } | null)?.ultimo_entrante_at ?? null);
-  const envio = ventana || canal === "simulador" || !ficha
+  const modoEnvio = modoEnvioPropuesta({ canal, ultimoEntrante: conv.ultimoEntranteAt, tieneFicha: Boolean(ficha) });
+  if (modoEnvio === "fuera_ventana") throw new FueraDeVentanaError();
+  const envio = modoEnvio === "texto" || !ficha
     ? await proveedor.enviarTexto(tel, mensaje)
     : await proveedor.enviarPlantillaOportunidades({
         to: tel,

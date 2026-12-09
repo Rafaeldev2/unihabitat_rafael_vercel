@@ -9,6 +9,7 @@
 import { getServerSession } from "@/lib/auth-server";
 import { actionError, type ActionResult } from "@/lib/action-result";
 import { atenderMensaje } from "@/lib/asistente/atender";
+import { fueraDeVentanaWhatsapp } from "@/lib/asistente/proveedor";
 import { cargarFicha } from "@/lib/asistente/servicio";
 import type { InfoActivoConversacion } from "@/components/asistente/ConversacionWhatsapp";
 import {
@@ -150,6 +151,9 @@ export interface ConversacionDetalle {
   etiquetas: string[];
   mensajes: MensajeAsistente[];
   nombrePerfil: string | null;
+  ultimoEntranteAt: string | null;
+  fueraDeVentana: boolean;
+  canal: "whatsapp" | "simulador";
 }
 
 async function detalle(sb: Awaited<ReturnType<typeof createServiceClient>>, id: string): Promise<ConversacionDetalle | null> {
@@ -165,6 +169,9 @@ async function detalle(sb: Awaited<ReturnType<typeof createServiceClient>>, id: 
     etiquetas: conv.etiquetas,
     mensajes: await leerMensajes(sb, conv.id, 500),
     nombrePerfil: typeof conv.contexto.nombrePerfil === "string" ? conv.contexto.nombrePerfil : null,
+    ultimoEntranteAt: conv.ultimoEntranteAt ?? null,
+    canal: conv.contexto.canal === "simulador" ? "simulador" : "whatsapp",
+    fueraDeVentana: fueraDeVentanaWhatsapp(conv.ultimoEntranteAt, conv.contexto.canal === "simulador" ? "simulador" : "whatsapp"),
   };
 }
 

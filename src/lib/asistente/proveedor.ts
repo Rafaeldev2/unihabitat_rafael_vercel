@@ -66,6 +66,42 @@ export function dentroDeVentana(ultimoEntrante: string | Date | null | undefined
   return ahora.getTime() - t < VENTANA_SESION_MS;
 }
 
+export const MENSAJE_FUERA_VENTANA =
+  "Fuera de la ventana de 24 h de WhatsApp: hace falta una plantilla aprobada para escribir a este contacto.";
+
+export class FueraDeVentanaError extends Error {
+  readonly codigo = "fuera_ventana" as const;
+  constructor() {
+    super(MENSAJE_FUERA_VENTANA);
+    this.name = "FueraDeVentanaError";
+  }
+}
+
+/** El simulador no tiene ventana. En WhatsApp, sin entrante reciente no cabe un texto libre. */
+export function fueraDeVentanaWhatsapp(
+  ultimoEntrante: string | Date | null | undefined,
+  canal: "whatsapp" | "simulador",
+  ahora: Date = new Date(),
+): boolean {
+  if (canal === "simulador") return false;
+  return !dentroDeVentana(ultimoEntrante, ahora);
+}
+
+/**
+ * Fuera de 24 h un texto libre solo sale si el canal es el simulador.
+ * Con ficha se usa la plantilla. Sin ficha hay que avisar: no se manda el texto.
+ */
+export function modoEnvioPropuesta(input: {
+  canal: "whatsapp" | "simulador";
+  ultimoEntrante: string | Date | null | undefined;
+  tieneFicha: boolean;
+  ahora?: Date;
+}): "texto" | "plantilla" | "fuera_ventana" {
+  if (input.canal === "simulador" || dentroDeVentana(input.ultimoEntrante, input.ahora)) return "texto";
+  if (!input.tieneFicha) return "fuera_ventana";
+  return "plantilla";
+}
+
 export const proveedorSimulador: ProveedorWhatsapp = {
   nombre: "simulador",
   async enviarTexto() {

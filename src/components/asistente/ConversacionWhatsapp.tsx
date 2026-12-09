@@ -265,6 +265,11 @@ export function ConversacionWhatsapp({
           </button>
         </div>
       </div>
+      {conv.fueraDeVentana ? (
+        <p className="rounded-lg border border-gold/40 bg-gold/10 px-3 py-2 text-sm text-navy" data-testid="aviso-ventana-24h">
+          Han pasado más de 24 h desde el último mensaje de este contacto. Un texto libre no se entregará: hace falta una plantilla de WhatsApp.
+        </p>
+      ) : null}
       <div ref={listaRef} className={`flex flex-col gap-2 overflow-y-auto rounded-lg bg-cream/60 p-3 ${compacto ? "max-h-[360px]" : "max-h-[520px]"}`}>
         {conv.mensajes.length === 0 ? <p className="text-sm text-muted">Sin mensajes.</p> : conv.mensajes.map((m) => <BurbujaGestor key={m.id} m={m} />)}
       </div>

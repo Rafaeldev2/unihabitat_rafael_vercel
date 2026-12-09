@@ -10,7 +10,7 @@ import { HERRAMIENTAS, manifiestoHerramientas } from "@/lib/asistente/herramient
 import { crearDecisorLlm, type ClienteLlm } from "@/lib/asistente/llm";
 import { respuestaMcp } from "@/lib/asistente/mcp";
 import type { EstadoConversacion, PuertoMotor } from "@/lib/asistente/motor";
-import { dentroDeVentana, payloadTexto, proveedorMeta, proveedorSimulador } from "@/lib/asistente/proveedor";
+import { dentroDeVentana, modoEnvioPropuesta, payloadTexto, proveedorMeta, proveedorSimulador } from "@/lib/asistente/proveedor";
 import { GRAPH_API_VERSION } from "@/lib/whatsapp";
 import { candidatosReferencia, motorConfigurado } from "@/lib/asistente/servicio";
 
@@ -71,6 +71,17 @@ describe("proveedor de WhatsApp del asistente", () => {
     expect(dentroDeVentana("2026-12-01T00:00:00Z", ahora)).toBe(true);
     expect(dentroDeVentana("2026-11-29T00:00:00Z", ahora)).toBe(false);
     expect(dentroDeVentana(null, ahora)).toBe(false);
+  });
+
+  it("sin ficha y fuera de 24 h no manda texto libre: hace falta plantilla", () => {
+    const ahora = new Date("2026-12-09T12:00:00Z");
+    const viejo = "2026-12-01T00:00:00Z";
+    const reciente = "2026-12-09T10:00:00Z";
+    expect(modoEnvioPropuesta({ canal: "whatsapp", ultimoEntrante: viejo, tieneFicha: false, ahora })).toBe("fuera_ventana");
+    expect(modoEnvioPropuesta({ canal: "whatsapp", ultimoEntrante: viejo, tieneFicha: true, ahora })).toBe("plantilla");
+    expect(modoEnvioPropuesta({ canal: "whatsapp", ultimoEntrante: reciente, tieneFicha: false, ahora })).toBe("texto");
+    expect(modoEnvioPropuesta({ canal: "simulador", ultimoEntrante: null, tieneFicha: false, ahora })).toBe("texto");
+    expect(modoEnvioPropuesta({ canal: "whatsapp", ultimoEntrante: null, tieneFicha: false, ahora })).toBe("fuera_ventana");
   });
 });
 

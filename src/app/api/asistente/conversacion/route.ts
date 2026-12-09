@@ -5,6 +5,7 @@
 
 import { NextResponse, type NextRequest } from "next/server";
 import { getServerSession } from "@/lib/auth-server";
+import { fueraDeVentanaWhatsapp } from "@/lib/asistente/proveedor";
 import {
   cargarFicha,
   conversacionDeComprador,
@@ -82,6 +83,9 @@ export async function GET(request: NextRequest) {
         etiquetas: conv.etiquetas,
         mensajes,
         nombrePerfil: typeof conv.contexto.nombrePerfil === "string" ? conv.contexto.nombrePerfil : null,
+        ultimoEntranteAt: conv.ultimoEntranteAt ?? null,
+        canal: conv.contexto.canal === "simulador" ? "simulador" : "whatsapp",
+        fueraDeVentana: fueraDeVentanaWhatsapp(conv.ultimoEntranteAt, conv.contexto.canal === "simulador" ? "simulador" : "whatsapp"),
       },
       infoActivo,
     });
