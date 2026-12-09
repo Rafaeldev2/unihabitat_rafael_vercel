@@ -11,7 +11,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { formatearPrecio } from "@/lib/cruce-demanda";
 import { resumenActivo, lugarActivo, ETIQUETA_MODALIDAD, type FichaActivoAsistente } from "./conocimiento";
 import { disponibilidadDeVisita, type AccionMotor, type DecisionMotor, type EstadoConversacion, type PuertoMotor } from "./motor";
-import { sinAfirmacionDeVisita } from "./salida-grok";
+import { esAgradecimiento, RESPUESTA_AGRADECIMIENTO, sinAfirmacionDeVisita } from "./salida-grok";
 import { leerMensajes } from "./servicio";
 
 export const XAI_ENDPOINT = "https://api.x.ai/v1";
@@ -235,6 +235,17 @@ export function crearDecisorGrok(
   opciones: { cliente: ClienteGrok; modelo?: string; maxPasos?: number; nombreAsistente?: string },
 ) {
   return async function decidir(conv: EstadoConversacion, texto: string, puerto: PuertoMotor): Promise<ResultadoDecisorGrok> {
+    if (esAgradecimiento(texto)) {
+      return {
+        respuesta: RESPUESTA_AGRADECIMIENTO,
+        assetId: conv.ultimoAssetId,
+        contexto: conv.contexto,
+        etiquetas: conv.etiquetas,
+        acciones: [],
+        intencion: "saludo",
+      };
+    }
+
     const acciones: AccionMotor[] = [];
     let assetId = conv.ultimoAssetId;
     let modeloUsado: string | undefined;

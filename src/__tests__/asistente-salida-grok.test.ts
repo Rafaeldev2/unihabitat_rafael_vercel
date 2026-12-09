@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { construirFicha } from "@/lib/asistente/conocimiento";
 import { crearDecisorGrok } from "@/lib/asistente/llm-grok";
 import { disponibilidadDeVisita } from "@/lib/asistente/motor";
-import { sinAfirmacionDeVisita } from "@/lib/asistente/salida-grok";
+import { esAgradecimiento, RESPUESTA_AGRADECIMIENTO, sinAfirmacionDeVisita } from "@/lib/asistente/salida-grok";
 import type { ClienteGrok } from "@/lib/asistente/llm-grok";
 import type { EstadoConversacion, PuertoMotor } from "@/lib/asistente/motor";
 
@@ -136,5 +136,42 @@ describe("Grok: visita afirmada sin tool call", () => {
     expect(visitas).toBe(0);
     expect(d.acciones).toEqual([]);
     expect(d.respuesta).not.toMatch(/registrad|agendad|confirmad/i);
+  });
+});
+
+describe("Grok: agradecimientos", () => {
+  it.each(["Gracias", "Perfecto, gracias", "Muchas gracias"])(
+    "responde corto a %s y no llama al modelo",
+    async (mensaje) => {
+      expect(esAgradecimiento(mensaje)).toBe(true);
+      let llamadas = 0;
+      const cliente: ClienteGrok = {
+        completar: async () => {
+          llamadas += 1;
+          throw new Error("no debería llamar a Grok");
+        },
+      };
+      const puerto: PuertoMotor = {
+        resolverActivo: async () => null,
+        fichaActivo: async () => null,
+        buscarActivos: async () => [],
+        escalarPregunta: async () => ({ id: "q1" }),
+        crearOferta: async () => ({ ok: true, ofertaId: "o1" }),
+        crearSolicitudVisita: async () => ({ id: "v1" }),
+      };
+      const decidir = crearDecisorGrok(null, { cliente, modelo: "grok-3-mini-fast" });
+
+      const d = await decidir(conversacion("DEMO-WA-104"), mensaje, puerto);
+
+      expect(llamadas).toBe(0);
+      expect(d.acciones).toEqual([]);
+      expect(d.respuesta).toBe(RESPUESTA_AGRADECIMIENTO);
+    },
+  );
+
+  it("no trata como cierre una petición ni una pregunta", () => {
+    expect(esAgradecimiento("Gracias, ¿cuál es el precio?")).toBe(false);
+    expect(esAgradecimiento("Quiero visitar el martes, gracias")).toBe(false);
+    expect(esAgradecimiento("No, gracias")).toBe(false);
   });
 });
