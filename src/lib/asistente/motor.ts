@@ -5,7 +5,8 @@
  */
 
 import { formatearPrecio } from "@/lib/cruce-demanda";
-import { resumenActivo, type FichaActivoAsistente } from "./conocimiento";
+import { fold, resumenActivo, type FichaActivoAsistente } from "./conocimiento";
+import { obtenerConocimientoFallback } from "./conocimiento-base";
 import { detectarIntencion, detectarTemas, type Intencion } from "./intenciones";
 import {
   TEXTO_ESCALADO,
@@ -191,6 +192,15 @@ export async function decidirRespuesta(
 
     case "pregunta":
     default: {
+      // Pregunta general («¿qué es una cesión de remate?») sin activo citado: se
+      // contesta con la base de conocimiento, no con el último activo.
+      if (!citado) {
+        const t = fold(texto);
+        const general = /\b(QUE (ES|SON|SIGNIFICA)|EXPLICA|EXPLICAME|EN QUE CONSISTE)\b/.test(t);
+        const clave = /\bNPL\b/.test(t) ? "npl" : /\b(CDR|CESION DE REMATE)\b/.test(t) ? "cdr" : /\bREO\b/.test(t) ? "reo" : null;
+        const conocimiento = general && clave ? obtenerConocimientoFallback(clave) : null;
+        if (conocimiento) return fin(`${conocimiento.contenido}\n\n¿Quieres que te cuente algún activo de este tipo?`);
+      }
       const temas = intencion.tipo === "pregunta" ? intencion.temas : detectarTemas(texto);
       if (!activo) {
         if (!temas.length) {

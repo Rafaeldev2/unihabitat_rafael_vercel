@@ -142,3 +142,28 @@ describe("fallback al motor de reglas sin API key", () => {
     expect(motorConfigurado({ ASISTENTE_MOTOR: "externo" })).toBe("externo");
   });
 });
+
+describe("detección de precio con referencia del activo", () => {
+  it("detecta «El precio del DEMO-WA-104 es 170.000 €»", async () => {
+    const { detectarDatosEnMensaje } = await import("@/lib/asistente/detectar-datos");
+    const r = detectarDatosEnMensaje("El precio del DEMO-WA-104 es 170.000 €");
+    expect(r.datos.find((d) => d.tipo === "precio")?.valorNumerico).toBe(170000);
+  });
+});
+
+describe("motor: pregunta general sobre tipos de operación", () => {
+  it("«¿Qué es una cesión de remate?» contesta con conocimiento, no con el último activo", async () => {
+    const { decidirRespuesta } = await import("@/lib/asistente/motor");
+    const puerto = {
+      resolverActivo: async () => null,
+      fichaActivo: async () => null,
+      buscarActivos: async () => [],
+      escalarPregunta: async () => ({ id: "q1" }),
+      crearOferta: async () => ({ ok: true as const, ofertaId: "o1" }),
+    };
+    const conv = { id: "c", modo: "asistente", ultimoAssetId: null, contexto: {}, etiquetas: [], nombreComprador: "Laura", compradorId: "x" };
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const d = await decidirRespuesta(conv as any, "¿Qué es una cesión de remate?", puerto as any);
+    expect(d.respuesta).toMatch(/subasta judicial/i);
+  });
+});

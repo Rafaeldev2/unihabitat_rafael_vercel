@@ -36,7 +36,7 @@ export interface ResultadoDeteccion {
 }
 
 const PATRONES_PRECIO = [
-  /(?:el\s+)?precio\s+(?:es|ser[aá]|queda|publicado)\s+(?:de\s+)?(\d[\d.,]*\s*(?:€|euros?|k|mil)?)/i,
+  /(?:el\s+)?(?:nuevo\s+)?precio\s+(?:de(?:l)?\s+(?:activo\s+|inmueble\s+|piso\s+|vivienda\s+)?[A-Za-z0-9][\w-]*\s+)?(?:es|ser[aá]|queda|publicado)\s+(?:de\s+|en\s+)?(\d[\d.,]*\s*(?:€|euros?|k|mil)?)/i,
   /(?:lo\s+)?(?:vendemos|publicamos|ofrecemos)\s+(?:a|en|por)\s+(\d[\d.,]*\s*(?:€|euros?|k|mil)?)/i,
   /precio\s*:\s*(\d[\d.,]*\s*(?:€|euros?|k|mil)?)/i,
 ];
